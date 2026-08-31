@@ -8,6 +8,9 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Arena/Scenes/Arena_Sim.unity
     guid: a2d44296de1a5df468ec1c4b605e8672
+  - enabled: 1
+    path: Assets/Arena/Scenes/Arena_MR.unity
+    guid: 8ad7a8ff6a8d9e64da54eec611d19f43
   m_configObjects:
     com.unity.xr.management.loader_settings: {fileID: 11400000, guid: dee0134da8bbd964eafccd34c7608caa, type: 2}
   m_UseUCBPForAssetBundles: 0

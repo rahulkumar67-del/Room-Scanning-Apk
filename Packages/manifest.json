@@ -48,6 +48,7 @@
     "com.unity.modules.xr": "1.0.0",
     "com.unity.render-pipelines.universal": "17.0.4",
     "com.unity.test-framework": "1.4.6",
-    "com.unity.xr.management": "4.5.0"
+    "com.unity.xr.management": "4.5.0",
+    "com.unity.xr.oculus": "4.5.1"
   }
 }

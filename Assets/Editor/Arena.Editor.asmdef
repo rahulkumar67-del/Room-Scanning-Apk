@@ -4,7 +4,14 @@
     "references": [
         "Arena.Core",
         "Arena.Sim",
-        "Arena.Game"
+        "Arena.Game",
+        "Arena.XR.Meta",
+        "Arena.Room.Mruk",
+        "Oculus.VR",
+        "Oculus.VR.Editor",
+        "Unity.XR.Management",
+        "Unity.XR.Management.Editor",
+        "Unity.XR.Oculus"
     ],
     "includePlatforms": [
         "Editor"
@@ -15,6 +22,17 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.meta.xr.sdk.core",
+            "expression": "",
+            "define": "ARENA_HAS_META_CORE"
+        },
+        {
+            "name": "com.meta.xr.mrutilitykit",
+            "expression": "",
+            "define": "ARENA_HAS_MRUK"
+        }
+    ],
     "noEngineReferences": false
 }

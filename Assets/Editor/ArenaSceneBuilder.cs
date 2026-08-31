@@ -24,6 +24,7 @@ namespace Arena.EditorTools
         const string MaterialDir = "Assets/Arena/Materials";
         const string SurfaceMaterialPath = MaterialDir + "/RoomSurface.mat";
         public const string SimScenePath = SceneDir + "/Arena_Sim.unity";
+        public const string MrScenePath = SceneDir + "/Arena_MR.unity";
 
         [MenuItem("Arena/Rebuild All Scenes")]
         public static void BuildAll()
@@ -32,6 +33,7 @@ namespace Arena.EditorTools
             Directory.CreateDirectory(MaterialDir);
             EnsureSurfaceMaterial();
             BuildSimScene();
+            BuildMrScene();
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log("[Arena] Scene rebuild complete.");
@@ -106,6 +108,140 @@ namespace Arena.EditorTools
 
             RegisterInBuildSettings(SimScenePath);
             Debug.Log("[Arena] Built " + SimScenePath + " (player rig at " + rig.transform.position + ")");
+        }
+
+        /// <summary>
+        /// Builds the headset scene. Structurally the twin of the simulator scene: same
+        /// MatchRunner, same materials, different body and a real room instead of a
+        /// procedural one.
+        /// </summary>
+        [MenuItem("Arena/Rebuild MR Scene")]
+        public static void BuildMrScene()
+        {
+            Directory.CreateDirectory(SceneDir);
+
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            // Passthrough supplies the room's light; a directional lamp only makes the
+            // virtual pieces look like they belong to a different building.
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.55f, 0.57f, 0.62f);
+
+            var rigGo = BuildOvrRig(out var rig);
+
+            var arena = new GameObject("Arena");
+
+            var matchGo = new GameObject("Match");
+            matchGo.transform.SetParent(arena.transform, false);
+            var match = matchGo.AddComponent<Arena.Game.MatchRunner>();
+            match.EnemyMaterial = EnsureUnlitMaterial("EnemySurface");
+            match.SupplyMaterial = EnsureUnlitMaterial("SupplySurface");
+            match.SoloRun = true;
+
+            var meshGo = new GameObject("RoomCollision");
+            meshGo.transform.SetParent(arena.transform, false);
+            var mesh = meshGo.AddComponent<Arena.XR.Meta.RoomEffectMesh>();
+            mesh.OcclusionMaterial = EnsureOcclusionMaterial();
+
+            var bootGo = new GameObject("MrBootstrap");
+            bootGo.transform.SetParent(arena.transform, false);
+            var boot = bootGo.AddComponent<Arena.XR.Meta.ArenaMrBootstrap>();
+            boot.Rig = rig;
+            boot.Match = match;
+            boot.EffectMesh = mesh;
+
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene, MrScenePath);
+            RegisterInBuildSettings(MrScenePath);
+
+            Debug.Log("[Arena] Built " + MrScenePath +
+                      (rig.CenterEye != null ? " (OVRCameraRig wired)" : " (plain camera fallback)"));
+        }
+
+        /// <summary>
+        /// Adds Meta's camera rig if the SDK is present, and falls back to a plain camera
+        /// if not, so the scene can still be generated and opened on a machine without the
+        /// XR packages resolved.
+        /// </summary>
+        static GameObject BuildOvrRig(out Arena.XR.Meta.MetaPlayerRig rig)
+        {
+            var root = new GameObject("PlayerRig");
+            rig = root.AddComponent<Arena.XR.Meta.MetaPlayerRig>();
+
+            var ovrType = System.Type.GetType("OVRCameraRig, Oculus.VR");
+            if (ovrType != null)
+            {
+                var ovrGo = new GameObject("OVRCameraRig");
+                ovrGo.transform.SetParent(root.transform, false);
+                var ovrRig = ovrGo.AddComponent(ovrType);
+
+                // OVRManager owns passthrough and the tracking origin.
+                var managerType = System.Type.GetType("OVRManager, Oculus.VR");
+                if (managerType != null) ovrGo.AddComponent(managerType);
+
+                // OVRCameraRig builds its anchors in Awake, which has not run in the
+                // Editor, so the transforms are created here to be wired now.
+                var tracking = new GameObject("TrackingSpace");
+                tracking.transform.SetParent(ovrGo.transform, false);
+
+                var eye = new GameObject("CenterEyeAnchor");
+                eye.transform.SetParent(tracking.transform, false);
+                eye.transform.localPosition = Vector3.up * 1.6f;
+                var cam = eye.AddComponent<Camera>();
+                cam.nearClipPlane = 0.02f;
+                cam.farClipPlane = 60f;
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = Color.clear;   // let passthrough show through
+                eye.tag = "MainCamera";
+                eye.AddComponent<AudioListener>();
+
+                var left = new GameObject("LeftHandAnchor");
+                left.transform.SetParent(tracking.transform, false);
+                var right = new GameObject("RightHandAnchor");
+                right.transform.SetParent(tracking.transform, false);
+
+                rig.CenterEye = eye.transform;
+                rig.LeftHand = left.transform;
+                rig.RightHand = right.transform;
+
+                if (ovrRig != null) { /* anchors are resolved by OVRCameraRig at runtime */ }
+                return root;
+            }
+
+            var fallbackEye = new GameObject("CenterEyeAnchor");
+            fallbackEye.transform.SetParent(root.transform, false);
+            fallbackEye.transform.localPosition = Vector3.up * 1.6f;
+            var fallbackCam = fallbackEye.AddComponent<Camera>();
+            fallbackCam.nearClipPlane = 0.02f;
+            fallbackEye.tag = "MainCamera";
+            fallbackEye.AddComponent<AudioListener>();
+            rig.CenterEye = fallbackEye.transform;
+            return root;
+        }
+
+        /// <summary>
+        /// Depth-only material: writes depth, paints no colour. That is what makes a
+        /// virtual enemy disappear correctly behind a real sofa while the passthrough
+        /// image of the sofa stays untouched.
+        /// </summary>
+        static Material EnsureOcclusionMaterial()
+        {
+            const string path = MaterialDir + "/RoomOcclusion.mat";
+            var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (existing != null) return existing;
+
+            var shader = Shader.Find("Arena/DepthOnly");
+            if (shader == null)
+            {
+                Debug.LogWarning("[Arena] Arena/DepthOnly shader missing; room will not occlude.");
+                return null;
+            }
+
+            var mat = new Material(shader) { name = "RoomOcclusion" };
+            Directory.CreateDirectory(MaterialDir);
+            AssetDatabase.CreateAsset(mat, path);
+            Debug.Log("[Arena] Created " + path);
+            return mat;
         }
 
         static void CreateLighting()
