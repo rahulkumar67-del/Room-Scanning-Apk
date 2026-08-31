@@ -1,0 +1,19 @@
+{
+  "name": "Arena.Editor",
+  "rootNamespace": "Arena.EditorTools",
+  "references": [
+    "Arena.Core",
+    "Arena.Sim"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

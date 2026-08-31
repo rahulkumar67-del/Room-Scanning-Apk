@@ -1,0 +1,29 @@
+{
+  "name": "Arena.Room.Mruk",
+  "rootNamespace": "Arena.Room.Mruk",
+  "references": [
+    "Arena.Core",
+    "meta.xr.mrutilitykit",
+    "Oculus.VR"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [
+    {
+      "name": "com.meta.xr.mrutilitykit",
+      "expression": "",
+      "define": "ARENA_HAS_MRUK"
+    },
+    {
+      "name": "com.meta.xr.sdk.core",
+      "expression": "",
+      "define": "ARENA_HAS_META_CORE"
+    }
+  ],
+  "noEngineReferences": false
+}

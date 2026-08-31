@@ -1,0 +1,16 @@
+{
+  "name": "Arena.Sim",
+  "rootNamespace": "Arena.Sim",
+  "references": [
+    "Arena.Core"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
