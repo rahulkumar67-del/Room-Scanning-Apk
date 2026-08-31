@@ -26,8 +26,20 @@ namespace Arena.Sim
 
         public void BeginLoad(Action<ArenaRoom> onLoaded, Action<string> onFailed)
         {
-            try { onLoaded(_factory()); }
-            catch (Exception e) { onFailed(e.Message); }
+            ArenaRoom room;
+            try
+            {
+                room = _factory();
+            }
+            catch (Exception e)
+            {
+                onFailed(e.Message);
+                return;
+            }
+
+            // Deliberately outside the try: an exception raised by the consumer is its own
+            // bug and must surface as itself, not be relabelled as a room-loading failure.
+            onLoaded(room);
         }
 
         public static SyntheticRoomSource Default() => new SyntheticRoomSource("living room", LivingRoom);

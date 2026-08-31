@@ -16,7 +16,13 @@ namespace Arena.Sim
     {
         public bool ShowAnalysisOverlay = true;
 
+        [Header("Materials")]
+        [Tooltip("Assigned by ArenaSceneBuilder. Must be real assets: Shader.Find cannot " +
+                 "reach URP shaders in a player build unless something references them.")]
+        public Material SurfaceMaterial;
+
         readonly List<GameObject> _spawned = new List<GameObject>();
+        readonly List<Material> _instanced = new List<Material>();
         RoomAnalysis _analysis;
 
         static readonly Color FloorColor = new Color(0.16f, 0.17f, 0.20f);
@@ -46,8 +52,19 @@ namespace Arena.Sim
         public void Clear()
         {
             foreach (var go in _spawned)
-                if (go != null) DestroyImmediate(go);
+                if (go != null) Discard(go);
             _spawned.Clear();
+
+            // Instanced materials are not owned by any asset, so they leak unless freed.
+            foreach (var m in _instanced)
+                if (m != null) Discard(m);
+            _instanced.Clear();
+        }
+
+        static void Discard(Object o)
+        {
+            if (Application.isPlaying) Destroy(o);
+            else DestroyImmediate(o);
         }
 
         void BuildFloor(ArenaRoom room)
@@ -110,16 +127,45 @@ namespace Arena.Sim
             var r = go.GetComponent<Renderer>();
             if (r != null)
             {
-                // Instanced material so each piece can carry its own colour without assets.
-                var mat = new Material(Shader.Find("Universal Render Pipeline/Lit"))
-                {
-                    color = color,
-                };
-                r.sharedMaterial = mat;
+                var mat = NewMaterial(color);
+                if (mat != null) r.sharedMaterial = mat;
             }
 
             _spawned.Add(go);
             return go;
+        }
+
+        /// <summary>
+        /// Clones the assigned surface material and tints it.
+        ///
+        /// The material has to arrive as a serialized asset reference. Shader.Find only
+        /// searches shaders the build actually included, and a URP shader nothing
+        /// references is stripped - so building the material from Shader.Find works in
+        /// the Editor and then returns null in a player, which is exactly the kind of
+        /// bug that only shows up in the build you hand to someone.
+        /// </summary>
+        Material NewMaterial(Color color)
+        {
+            var basis = SurfaceMaterial;
+            if (basis == null)
+            {
+                // Editor-only convenience so the visualiser still works if the scene was
+                // hand-made without going through ArenaSceneBuilder.
+                var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                if (shader == null)
+                {
+                    Debug.LogWarning(
+                        "[Arena] RoomVisualizer has no SurfaceMaterial and no fallback shader. " +
+                        "Run Arena > Rebuild All Scenes.");
+                    return null;
+                }
+                basis = new Material(shader);
+                _instanced.Add(basis);
+            }
+
+            var mat = new Material(basis) { color = color };
+            _instanced.Add(mat);
+            return mat;
         }
 
         void OnDrawGizmos()
