@@ -12,5 +12,6 @@ EditorBuildSettings:
     path: Assets/Arena/Scenes/Arena_MR.unity
     guid: 8ad7a8ff6a8d9e64da54eec611d19f43
   m_configObjects:
+    Unity.XR.Oculus.Settings: {fileID: 11400000, guid: f877557fe023ada45a50de500185b0fd, type: 2}
     com.unity.xr.management.loader_settings: {fileID: 11400000, guid: dee0134da8bbd964eafccd34c7608caa, type: 2}
   m_UseUCBPForAssetBundles: 0
