@@ -1,16 +1,17 @@
 {
-  "name": "Arena.Sim",
-  "rootNamespace": "Arena.Sim",
-  "references": [
-    "Arena.Core"
-  ],
-  "includePlatforms": [],
-  "excludePlatforms": [],
-  "allowUnsafeCode": false,
-  "overrideReferences": false,
-  "precompiledReferences": [],
-  "autoReferenced": true,
-  "defineConstraints": [],
-  "versionDefines": [],
-  "noEngineReferences": false
+    "name": "Arena.Sim",
+    "rootNamespace": "Arena.Sim",
+    "references": [
+        "Arena.Core",
+        "Arena.Game"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
 }

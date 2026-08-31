@@ -1,3 +1,5 @@
+using System;
+using Arena.Game;
 using UnityEngine;
 
 namespace Arena.Sim
@@ -13,7 +15,7 @@ namespace Arena.Sim
     ///
     /// Controls: WASD move, mouse look, Ctrl crouch, Esc release cursor.
     /// </summary>
-    public sealed class DesktopRig : MonoBehaviour
+    public sealed class DesktopRig : MonoBehaviour, IArenaPlayer
     {
         [Header("Body")]
         public float StandingEyeHeight = 1.65f;
@@ -117,10 +119,71 @@ namespace Arena.Sim
             _controller.Move((wish * speed + Vector3.down * 2f) * Time.deltaTime);
 
             var delta = transform.position - before;
-            DistanceWalked += new Vector2(delta.x, delta.z).magnitude;
+            float moved = new Vector2(delta.x, delta.z).magnitude;
+            DistanceWalked += moved;
+            _distanceAccumulator += moved;
         }
 
         /// <summary>World position of the player's eyes - the "head" every cover check uses.</summary>
         public Vector3 HeadPosition => Eye != null ? Eye.transform.position : transform.position;
+
+        // ---- IArenaPlayer ------------------------------------------------------
+        //
+        // Maps mouse and keyboard onto the same surface a headset presents. The match
+        // loop cannot tell the difference, which is what lets the whole game be built
+        // and demonstrated before anyone puts a headset on.
+
+        /// <summary>
+        /// Lets an automated pilot drive aim and trigger for unattended soak runs, so the
+        /// shooting path - raycasts, kills, scoring, wave progression - is exercised
+        /// without a human at the controls.
+        /// </summary>
+        [NonSerialized] public bool BotControlled;
+        [NonSerialized] public Vector3 BotAimDirection = Vector3.forward;
+        [NonSerialized] public bool BotFire;
+
+        public Vector3 AimOrigin => Eye != null ? Eye.transform.position : transform.position;
+
+        public Vector3 AimDirection =>
+            BotControlled ? BotAimDirection
+            : Eye != null ? Eye.transform.forward
+            : transform.forward;
+
+        public bool FireHeld => BotControlled ? BotFire : (_cursorLocked && Input.GetMouseButton(0));
+        public bool GripHeld => Input.GetKey(KeyCode.E);
+
+        /// <summary>
+        /// The desktop stand-in for a swung controller. Holding F simulates a committed
+        /// punch, so the melee path is exercisable without a headset - it is not a
+        /// substitute for feeling one, but it does keep the code path honest.
+        /// </summary>
+        public float LeftHandSpeed => Input.GetKey(KeyCode.F) ? Core.Combat.Gauntlet.MaxSpeed : 0f;
+        public float RightHandSpeed => Input.GetKey(KeyCode.R) ? Core.Combat.Gauntlet.MaxSpeed : 0f;
+
+        /// <summary>Hands sit where a reaching arm would put them: forward and a little down.</summary>
+        public Vector3 LeftHandPosition => HandPosition(-0.18f);
+        public Vector3 RightHandPosition => HandPosition(0.18f);
+
+        Vector3 HandPosition(float lateral)
+        {
+            var origin = AimOrigin;
+            var fwd = AimDirection;
+            return origin + fwd * 0.45f + transform.right * lateral - Vector3.up * 0.25f;
+        }
+
+        float _distanceAccumulator;
+
+        public float ConsumeDistanceMoved()
+        {
+            float d = _distanceAccumulator;
+            _distanceAccumulator = 0f;
+            return d;
+        }
+
+        public void Haptic(bool leftHand, float amplitude, float duration)
+        {
+            // No haptics on a desktop. Left deliberately empty rather than absent, so the
+            // MR implementation is a drop-in and the call sites never branch.
+        }
     }
 }

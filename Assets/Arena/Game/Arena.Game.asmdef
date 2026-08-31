@@ -1,0 +1,16 @@
+{
+  "name": "Arena.Game",
+  "rootNamespace": "Arena.Game",
+  "references": [
+    "Arena.Core"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

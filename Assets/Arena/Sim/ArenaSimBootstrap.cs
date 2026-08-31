@@ -1,5 +1,7 @@
 using System;
+using Arena.Core.Combat;
 using Arena.Core.Room;
+using Arena.Game;
 using UnityEngine;
 
 namespace Arena.Sim
@@ -45,10 +47,24 @@ namespace Arena.Sim
 
         RoomVisualizer _visualizer;
         DesktopRig _rig;
+        MatchRunner _match;
         GUIStyle _hudStyle;
+
+        [Header("Soak testing")]
+        [Tooltip("Start a match immediately and log its progress. Also enabled by the " +
+                 "-arena-soak command line flag, which is how the loop is verified in CI.")]
+        public bool AutoStart;
+        public float SoakLogInterval = 5f;
+
+        float _soakTimer;
+        int _soakLoggedWave;
 
         void Start()
         {
+            _match = GetComponentInChildren<MatchRunner>();
+
+            foreach (var arg in Environment.GetCommandLineArgs())
+                if (arg == "-arena-soak") AutoStart = true;
             _visualizer = GetComponentInChildren<RoomVisualizer>();
             if (_visualizer == null)
             {
@@ -69,9 +85,102 @@ namespace Arena.Sim
                 if (Input.GetKeyDown(KeyCode.Alpha1 + i))
                 {
                     Load((SimRoomPreset)i);
-                    break;
+                    return;
                 }
             }
+
+            // Space starts a match, or restarts one that has ended.
+            if (Input.GetKeyDown(KeyCode.Space)) StartMatch();
+
+            if (AutoStart) TickSoak();
+        }
+
+        /// <summary>
+        /// Unattended run used to verify the match loop actually turns over: enemies
+        /// spawn, path around real furniture, reach the player and do damage. Nobody is
+        /// holding the controls, so the player is expected to lose - what is being checked
+        /// is that the loop advances rather than stalling or throwing.
+        /// </summary>
+        void TickSoak()
+        {
+            if (_match == null) return;
+
+            if (_match.State == MatchState.Waiting)
+            {
+                StartMatch();
+                Debug.Log("[Soak] Match started in '" + Analysis?.Room.Id + "'");
+                return;
+            }
+
+            if (_match.State == MatchState.Over)
+            {
+                Debug.Log("[Soak] Finished. " + _match.Score.Summary().Replace("\n", " | "));
+                AutoStart = false;
+                return;
+            }
+
+            PilotAimAndFire();
+
+            if (_match.Director.Wave != _soakLoggedWave)
+            {
+                _soakLoggedWave = _match.Director.Wave;
+                Debug.Log($"[Soak] Wave {_soakLoggedWave} began");
+            }
+
+            _soakTimer -= Time.deltaTime;
+            if (_soakTimer > 0f) return;
+            _soakTimer = SoakLogInterval;
+
+            Debug.Log(
+                $"[Soak] w{_match.Director.Wave} {_match.Director.Phase} " +
+                $"alive={_match.Director.AliveCount} spawned={_match.Enemies.Count} " +
+                $"hp={_match.Health.Current:0} ammo={_match.Sidearm.Ammo} " +
+                $"caches={_match.Caches.Count} kills={_match.Score.Kills} " +
+                $"score={_match.Score.Score} acc={_match.Score.Accuracy * 100f:0}% " +
+                $"cover={_match.InCover}");
+        }
+
+        /// <summary>
+        /// A crude autopilot: point at the nearest living enemy and hold the trigger.
+        /// Only good enough to exercise the shooting path end to end - raycast, damage,
+        /// kill, score, wave advance - which is the part a soak run otherwise never
+        /// touches because nobody is holding the controls.
+        /// </summary>
+        void PilotAimAndFire()
+        {
+            if (_rig == null) return;
+            _rig.BotControlled = true;
+
+            Transform nearest = null;
+            float best = float.MaxValue;
+            foreach (var e in _match.Enemies)
+            {
+                if (e == null || !e.IsAlive) continue;
+                float d = Vector3.SqrMagnitude(e.transform.position - _rig.HeadPosition);
+                if (d < best) { best = d; nearest = e.transform; }
+            }
+
+            if (nearest == null)
+            {
+                _rig.BotFire = false;
+                return;
+            }
+
+            // Aim slightly high so shots land on the body rather than the floor.
+            var target = nearest.position + Vector3.up * 0.2f;
+            _rig.BotAimDirection = (target - _rig.AimOrigin).normalized;
+            _rig.BotFire = true;
+        }
+
+        public void StartMatch()
+        {
+            if (_match == null || Analysis == null) return;
+            if (Validation != null && Validation.HasBlocker)
+            {
+                LoadError = "This room cannot be played: " + Validation.PrimaryMessage;
+                return;
+            }
+            _match.Begin(Analysis, _rig, Validation);
         }
 
         public void Load(SimRoomPreset preset)
@@ -88,6 +197,9 @@ namespace Arena.Sim
 
         void OnRoomLoaded(ArenaRoom room)
         {
+            // Swapping rooms mid-match would leave enemies pathing against stale geometry.
+            if (_match != null) _match.Abandon();
+
             var start = room.FloorCenter;
             Analysis = RoomAnalysis.Build(room, start);
             Validation = ValidationGate.Evaluate(Analysis);
@@ -194,7 +306,49 @@ namespace Arena.Sim
                     $"walked {_rig.DistanceWalked:0.0} m   {(_rig.IsCrouching ? "crouched" : "standing")}",
                     _hudStyle);
 
+            DrawMatchHud();
             GUILayout.EndArea();
+        }
+
+        void DrawMatchHud()
+        {
+            if (_match == null) return;
+
+            if (_match.State == MatchState.Waiting)
+            {
+                GUILayout.Label(
+                    "<b>[Space]</b> start   <b>LMB</b> shoot   <b>F/R</b> punch   " +
+                    "<b>Ctrl</b> crouch   <b>E</b> grab", _hudStyle);
+                return;
+            }
+
+            var s = _match.Score;
+
+            if (_match.State == MatchState.Over)
+            {
+                GUILayout.Label(
+                    "<b><color=#ff6b6b>RUN OVER</color></b>   <i>[Space] again</i>\n" +
+                    s.Summary().Replace("\n", "\n"), _hudStyle);
+                return;
+            }
+
+            string cover = _match.InCover
+                ? "<color=#6bb8ff><b>SHIELDED</b></color>"
+                : "<color=#8b93a0>exposed</color>";
+
+            GUILayout.Label(
+                $"<b>Wave {_match.Director.Wave}</b>  {_match.Director.Phase}   {cover}\n" +
+                $"health {_match.Health.Current:0}/{_match.Health.RegenCeiling:0}   " +
+                $"ammo {_match.Sidearm.Ammo}   enemies {_match.Director.AliveCount}\n" +
+                $"score {s.Score:N0}   x{s.ComboMultiplier:0.0}   " +
+                $"acc {s.Accuracy * 100f:0}%   cover {s.TimesTookCover}   " +
+                $"<i>{_match.LastEvent}</i>",
+                _hudStyle);
+
+            if (_match.Health.State == LifeState.Downed)
+                GUILayout.Label(
+                    $"<color=#ff6b6b><b>DOWN</b> - bleeding out {_match.Health.BleedRemaining:0.0}s</color>",
+                    _hudStyle);
         }
 
         static string Tick(bool b) => b ? "<color=#6bcf7f>yes</color>" : "<color=#ff6b6b>no</color>";

@@ -63,6 +63,32 @@ namespace Arena.EditorTools
             return mat;
         }
 
+        /// <summary>
+        /// Unlit material for enemies and pickups. Unlit on purpose: in passthrough these
+        /// read against a real room whose lighting we do not control, and a lit shader
+        /// makes them look like they are sitting under someone else's sun.
+        /// </summary>
+        static Material EnsureUnlitMaterial(string name)
+        {
+            string path = MaterialDir + "/" + name + ".mat";
+            var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (existing != null) return existing;
+
+            var shader = Shader.Find("Universal Render Pipeline/Unlit")
+                         ?? Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null)
+            {
+                Debug.LogError("[Arena] No URP shader found for " + name);
+                return null;
+            }
+
+            var mat = new Material(shader) { name = name };
+            Directory.CreateDirectory(MaterialDir);
+            AssetDatabase.CreateAsset(mat, path);
+            Debug.Log("[Arena] Created " + path);
+            return mat;
+        }
+
         [MenuItem("Arena/Rebuild Simulator Scene")]
         public static void BuildSimScene()
         {
@@ -137,6 +163,13 @@ namespace Arena.EditorTools
             visGo.transform.SetParent(go.transform, false);
             var vis = visGo.AddComponent<RoomVisualizer>();
             vis.SurfaceMaterial = EnsureSurfaceMaterial();
+
+            var matchGo = new GameObject("Match");
+            matchGo.transform.SetParent(go.transform, false);
+            var match = matchGo.AddComponent<Arena.Game.MatchRunner>();
+            match.EnemyMaterial = EnsureUnlitMaterial("EnemySurface");
+            match.SupplyMaterial = EnsureUnlitMaterial("SupplySurface");
+            match.SoloRun = true;
         }
 
         /// <summary>Adds the scene to Build Settings if it is not already there.</summary>
