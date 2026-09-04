@@ -11,6 +11,30 @@ namespace Arena.Game
     public enum MatchState { Waiting, Playing, Over }
 
     /// <summary>
+    /// A model to use in place of the placeholder shape for one enemy archetype.
+    ///
+    /// Offset, rotation and scale are here because bought models arrive in every
+    /// convention there is: feet at the origin or centred on it, Z-forward or
+    /// Z-backward, authored in centimetres. Correcting that in the inspector is far
+    /// easier than asking every model to have been made the way this project expects.
+    /// </summary>
+    [System.Serializable]
+    public sealed class EnemyVisual
+    {
+        public EnemyArchetype Archetype;
+        public GameObject Prefab;
+
+        [Tooltip("Uniform scale applied to the model. A Crawler reads at roughly 0.35 m tall.")]
+        public float Scale = 1f;
+
+        [Tooltip("Nudge the model so its feet sit on the root, not its waist.")]
+        public Vector3 Offset;
+
+        [Tooltip("Yaw 180 here if the model faces backwards.")]
+        public Vector3 RotationOffset;
+    }
+
+    /// <summary>
     /// The match loop: drives the wave director, spawns and reaps enemies, resolves the
     /// player's shots, tracks cover, and ends the run.
     ///
@@ -20,9 +44,19 @@ namespace Arena.Game
     /// </summary>
     public sealed class MatchRunner : MonoBehaviour
     {
-        [Header("Prefabs and materials")]
+        [Header("Placeholder materials")]
+        [Tooltip("Used only when no prefab is supplied for an enemy or cache.")]
         public Material EnemyMaterial;
         public Material SupplyMaterial;
+
+        [Header("Art (optional - leave empty for placeholder cubes)")]
+        [Tooltip("Drop a model prefab in here per archetype to replace the placeholder " +
+                 "shape. The collider, Head marker and AI are unaffected.")]
+        public EnemyVisual[] EnemyPrefabs = System.Array.Empty<EnemyVisual>();
+
+        [Tooltip("Replaces the green box and beacon. Keep it under ~0.3 m or it will " +
+                 "swallow the surface it sits on.")]
+        public GameObject SupplyCachePrefab;
 
         [Header("Setup")]
         public bool AllowMelee = true;
@@ -407,15 +441,69 @@ namespace Arena.Game
 
         // ---- Body construction -------------------------------------------------
 
+        /// <summary>
+        /// Builds one enemy: a gameplay rig we always own, plus a visual that can be
+        /// swapped for a real model.
+        ///
+        /// The split matters. The collider, the Head marker and the Rigidbody are what
+        /// the raycasts, headshot test and AI read, so they are constructed here every
+        /// time and never come from an artist's file. The visual is purely cosmetic and
+        /// is either the placeholder primitive or an instantiated prefab. Dropping in a
+        /// bought character therefore cannot break hit detection, and does not require
+        /// the model to have been authored to any convention of ours.
+        /// </summary>
         GameObject BuildEnemyBody(EnemyArchetype archetype)
         {
             var stats = EnemyStats.For(archetype);
             var go = new GameObject(archetype.ToString());
 
+            // The gameplay rig: identical whatever the visual is.
+            var head = new GameObject("Head");
+            head.transform.SetParent(go.transform, false);
+            head.transform.localPosition = Vector3.up * (stats.IsGroundBound ? 0.32f : 0.12f);
+
+            // One capsule collider on the root so a shot has a single clean target.
+            var col = go.AddComponent<CapsuleCollider>();
+            col.height = archetype == EnemyArchetype.Striker ? 1.05f : 0.5f;
+            col.radius = 0.2f;
+            col.center = Vector3.up * (col.height * 0.35f);
+            go.AddComponent<Rigidbody>();
+
+            var custom = VisualFor(archetype);
+            if (custom != null && custom.Prefab != null) AttachPrefabVisual(go, custom);
+            else AttachPlaceholderVisual(go, archetype);
+
+            return go;
+        }
+
+        EnemyVisual VisualFor(EnemyArchetype archetype)
+        {
+            if (EnemyPrefabs == null) return null;
+            foreach (var v in EnemyPrefabs)
+                if (v != null && v.Archetype == archetype) return v;
+            return null;
+        }
+
+        void AttachPrefabVisual(GameObject root, EnemyVisual visual)
+        {
+            var art = Instantiate(visual.Prefab, root.transform);
+            art.name = "Visual";
+            art.transform.localPosition = visual.Offset;
+            art.transform.localRotation = Quaternion.Euler(visual.RotationOffset);
+            art.transform.localScale = Vector3.one * Mathf.Max(0.01f, visual.Scale);
+
+            // A bought model usually ships with its own colliders, which would give the
+            // player's raycast several competing targets and break the headshot test.
+            foreach (var c in art.GetComponentsInChildren<Collider>(includeInactive: true))
+                Destroy(c);
+        }
+
+        void AttachPlaceholderVisual(GameObject root, EnemyArchetype archetype)
+        {
             var shape = archetype == EnemyArchetype.Wisp ? PrimitiveType.Sphere : PrimitiveType.Capsule;
             var body = GameObject.CreatePrimitive(shape);
-            body.name = "Body";
-            body.transform.SetParent(go.transform, false);
+            body.name = "Visual";
+            body.transform.SetParent(root.transform, false);
             body.transform.localScale = archetype switch
             {
                 EnemyArchetype.Crawler => new Vector3(0.34f, 0.24f, 0.34f),
@@ -431,25 +519,22 @@ namespace Arena.Game
                 _ => new Color(0.35f, 0.65f, 0.95f),
             };
             Paint(body, EnemyMaterial, colour);
-
-            var head = new GameObject("Head");
-            head.transform.SetParent(go.transform, false);
-            head.transform.localPosition = Vector3.up * (stats.IsGroundBound ? 0.32f : 0.12f);
-
-            // One capsule collider on the root so the raycast has a single clean target.
-            var col = go.AddComponent<CapsuleCollider>();
-            col.height = archetype == EnemyArchetype.Striker ? 1.05f : 0.5f;
-            col.radius = 0.2f;
-            col.center = Vector3.up * (col.height * 0.35f);
-
             Destroy(body.GetComponent<Collider>());
-            go.AddComponent<Rigidbody>();
-            return go;
         }
 
         GameObject BuildCacheBody()
         {
             var go = new GameObject("SupplyCache");
+
+            if (SupplyCachePrefab != null)
+            {
+                var art = Instantiate(SupplyCachePrefab, go.transform);
+                art.name = "Box";
+                foreach (var c in art.GetComponentsInChildren<Collider>(includeInactive: true))
+                    Destroy(c);
+                return go;
+            }
+
             var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
             box.name = "Box";
             box.transform.SetParent(go.transform, false);

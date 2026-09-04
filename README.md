@@ -6,8 +6,9 @@ and it burns through.
 
 Built on Unity 6000.0.68f1, URP, Meta XR SDK 205.0.0.
 
-**[SETUP.md](SETUP.md)** — running it from a clean clone, and how far the graphics
-can go.  
+**[SETUP.md](SETUP.md)** — install, build, sideload, and how to add your own
+characters, props and audio.  
+**[ARCHITECTURE.md](ARCHITECTURE.md)** — every file, what it does, how they connect.  
 **[AI.md](AI.md)** — how the enemies think, and what separates Medium from Hard.
 
 ---
