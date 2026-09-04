@@ -24,8 +24,37 @@ namespace Arena.EditorTools
         [MenuItem("Arena/Configure Quest Project Settings")]
         public static void Configure()
         {
+            ImportTextMeshProEssentials();
             ConfigureXrLoader();
             ConfigureMetaFeatures();
+        }
+
+        /// <summary>
+        /// Imports the TextMeshPro runtime resources.
+        ///
+        /// TMP ships its default font atlas and shaders inside a .unitypackage that the
+        /// Editor normally offers to import through a dialog on first use. In a headless
+        /// build that dialog never appears, so every TMP label renders as nothing at all -
+        /// a blank UI with no error. Importing it here keeps the whole setup one command.
+        /// </summary>
+        [MenuItem("Arena/Import TextMeshPro Essentials")]
+        public static void ImportTextMeshProEssentials()
+        {
+            if (AssetDatabase.IsValidFolder("Assets/TextMesh Pro"))
+            {
+                Debug.Log("[Arena] TextMeshPro essentials already present.");
+                return;
+            }
+
+            // Both AssetDatabase.ImportPackage and TMP's own ImportResources are
+            // asynchronous: they return immediately and a batch process with -quit exits
+            // before a single asset is written, having cheerfully reported success. The
+            // resources are therefore committed to the repository, and Tools/import-tmp.sh
+            // rebuilds them from the package if they ever go missing.
+            Debug.LogError(
+                "[Arena] TextMeshPro essentials are missing from Assets/TextMesh Pro. " +
+                "Run Tools/import-tmp.sh (or restore them from git) - every UI label " +
+                "renders blank without them.");
         }
 
         /// <summary>

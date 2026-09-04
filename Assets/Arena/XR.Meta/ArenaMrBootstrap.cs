@@ -24,6 +24,15 @@ namespace Arena.XR.Meta
         public MetaPlayerRig Rig;
         public MatchRunner Match;
         public RoomEffectMesh EffectMesh;
+        public Arena.Ui.ArenaUiRoot Ui;
+
+        [Tooltip("The world-space UI panel, placed in front of the player once the room is known.")]
+        public Transform UiPanel;
+
+        [Header("Panel placement")]
+        [Tooltip("Metres in front of the player the menu panel is planted.")]
+        public float PanelDistance = 1.6f;
+        public float PanelHeight = 1.35f;
 
         [Header("Options")]
         [Tooltip("Write the scanned room to JSON on load so it can be pulled with adb " +
@@ -94,6 +103,9 @@ namespace Arena.XR.Meta
 
             if (EffectMesh != null) EffectMesh.Build(Analysis);
 
+            PlacePanelInFrontOfPlayer();
+            Ui?.ShowRoom(Analysis, Validation);
+
             Debug.Log(
                 $"[Arena] Room '{room.Id}' | floor {Analysis.FloorArea:0.0} m2 " +
                 $"(clear {Analysis.ClearFloorArea:0.0}) | ceiling {Analysis.CeilingHeight:0.00} m | " +
@@ -118,7 +130,32 @@ namespace Arena.XR.Meta
         {
             Current = Stage.Blocked;
             Message = error;
+            PlacePanelInFrontOfPlayer();
+            Ui?.ShowRoom(null, null);
             Debug.LogWarning("[Arena] " + error);
+        }
+
+        /// <summary>
+        /// Plants the menu panel in the room ahead of the player, at eye level, once -
+        /// then leaves it there.
+        ///
+        /// Deliberately world-locked rather than following the head. A panel that chases
+        /// your gaze cannot be looked away from, is uncomfortable at reading distance,
+        /// and stops the player walking around their own room to see it, which is the one
+        /// thing this game is asking them to do.
+        /// </summary>
+        void PlacePanelInFrontOfPlayer()
+        {
+            if (UiPanel == null || Rig == null) return;
+
+            var head = Rig.HeadPosition;
+            var forward = Rig.CenterEye != null ? Rig.CenterEye.forward : Vector3.forward;
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 1e-4f) forward = Vector3.forward;
+            forward.Normalize();
+
+            UiPanel.position = head + forward * PanelDistance + Vector3.up * (PanelHeight - head.y);
+            UiPanel.rotation = Quaternion.LookRotation(forward, Vector3.up);
         }
 
         public void StartMatch()

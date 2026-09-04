@@ -1,5 +1,4 @@
 using System;
-using Arena.Core.Combat;
 using Arena.Core.Room;
 using Arena.Game;
 using UnityEngine;
@@ -49,7 +48,7 @@ namespace Arena.Sim
         RoomVisualizer _visualizer;
         DesktopRig _rig;
         MatchRunner _match;
-        GUIStyle _hudStyle;
+        Ui.ArenaUiRoot _ui;
 
         [Header("Soak testing")]
         [Tooltip("Start a match immediately and log its progress. Also enabled by the " +
@@ -75,6 +74,7 @@ namespace Arena.Sim
             }
 
             _rig = FindAnyObjectByType<DesktopRig>();
+            _ui = FindAnyObjectByType<Ui.ArenaUiRoot>();
             Load(Preset);
         }
 
@@ -92,6 +92,10 @@ namespace Arena.Sim
 
             // Space starts a match, or restarts one that has ended.
             if (Input.GetKeyDown(KeyCode.Space)) StartMatch();
+
+            // Tab switches difficulty. Ignored mid-match so a run cannot be softened
+            // halfway through and still count.
+            if (Input.GetKeyDown(KeyCode.Tab)) _ui?.ToggleDifficulty();
 
             if (AutoStart) TickSoak();
         }
@@ -216,6 +220,8 @@ namespace Arena.Sim
                 MovePlayerTo(spawn + Vector3.up * 0.05f);
             }
 
+            _ui?.ShowRoom(Analysis, Validation);
+
             Debug.Log(
                 $"[Arena] Loaded '{room.Id}' | floor {Analysis.FloorArea:0.0} m2 " +
                 $"(clear {Analysis.ClearFloorArea:0.0}) | ceiling {Analysis.CeilingHeight:0.00} m | " +
@@ -230,6 +236,7 @@ namespace Arena.Sim
             Analysis = null;
             Validation = null;
             _visualizer.Clear();
+            _ui?.ShowRoom(null, null);
             Debug.LogWarning("[Arena] Room load failed: " + error);
         }
 
@@ -256,103 +263,5 @@ namespace Arena.Sim
             _ => throw new ArgumentOutOfRangeException(nameof(p)),
         };
 
-        void OnGUI()
-        {
-            if (!ShowHud) return;
-
-            _hudStyle ??= new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 14,
-                richText = true,
-                padding = new RectOffset(10, 10, 6, 6),
-            };
-
-            GUILayout.BeginArea(new Rect(12, 12, 520, 340), GUI.skin.box);
-
-            if (LoadError != null)
-            {
-                GUILayout.Label("<b>Room failed to load</b>\n" + LoadError, _hudStyle);
-            }
-            else if (Analysis != null)
-            {
-                var a = Analysis;
-                GUILayout.Label(
-                    $"<b>{a.Room.Id}</b>   <i>[1-8] switch room</i>\n" +
-                    $"floor {a.FloorArea:0.0} m2, clear {a.ClearFloorArea:0.0} m2, {a.SizeClass}\n" +
-                    $"ceiling {a.CeilingHeight:0.00} m, clear circle r = {a.InscribedRadius:0.00} m\n" +
-                    $"cover {a.Cover.Count}   breaches {a.Breaches.Count}   supplies {a.Supplies.Count}\n" +
-                    $"max enemies {a.MaxConcurrentEnemies}, max breaches open {a.MaxOpenBreaches}",
-                    _hudStyle);
-
-                if (Validation != null)
-                {
-                    string verdict = Validation.HasBlocker
-                        ? "<color=#ff6b6b><b>BLOCKED</b></color>"
-                        : "<color=#6bcf7f><b>PLAYABLE</b></color>";
-                    GUILayout.Label(
-                        $"{verdict}   solo {Tick(Validation.CanPlaySolo)}  " +
-                        $"co-op {Tick(Validation.CanPlayCoop)}  melee {Tick(Validation.MeleeAllowed)}",
-                        _hudStyle);
-
-                    foreach (var issue in Validation.Issues)
-                    {
-                        string colour = issue.Severity == GateSeverity.Block ? "#ff6b6b" : "#e0b34a";
-                        GUILayout.Label($"<color={colour}>* {issue.Message}</color>\n   <i>{issue.Detail}</i>",
-                            _hudStyle);
-                    }
-                }
-            }
-
-            if (_rig != null)
-                GUILayout.Label(
-                    $"walked {_rig.DistanceWalked:0.0} m   {(_rig.IsCrouching ? "crouched" : "standing")}",
-                    _hudStyle);
-
-            DrawMatchHud();
-            GUILayout.EndArea();
-        }
-
-        void DrawMatchHud()
-        {
-            if (_match == null) return;
-
-            if (_match.State == MatchState.Waiting)
-            {
-                GUILayout.Label(
-                    "<b>[Space]</b> start   <b>LMB</b> shoot   <b>F/R</b> punch   " +
-                    "<b>Ctrl</b> crouch   <b>E</b> grab", _hudStyle);
-                return;
-            }
-
-            var s = _match.Score;
-
-            if (_match.State == MatchState.Over)
-            {
-                GUILayout.Label(
-                    "<b><color=#ff6b6b>RUN OVER</color></b>   <i>[Space] again</i>\n" +
-                    s.Summary().Replace("\n", "\n"), _hudStyle);
-                return;
-            }
-
-            string cover = _match.InCover
-                ? "<color=#6bb8ff><b>SHIELDED</b></color>"
-                : "<color=#8b93a0>exposed</color>";
-
-            GUILayout.Label(
-                $"<b>Wave {_match.Director.Wave}</b>  {_match.Director.Phase}   {cover}\n" +
-                $"health {_match.Health.Current:0}/{_match.Health.RegenCeiling:0}   " +
-                $"ammo {_match.Sidearm.Ammo}   enemies {_match.Director.AliveCount}\n" +
-                $"score {s.Score:N0}   x{s.ComboMultiplier:0.0}   " +
-                $"acc {s.Accuracy * 100f:0}%   cover {s.TimesTookCover}   " +
-                $"<i>{_match.LastEvent}</i>",
-                _hudStyle);
-
-            if (_match.Health.State == LifeState.Downed)
-                GUILayout.Label(
-                    $"<color=#ff6b6b><b>DOWN</b> - bleeding out {_match.Health.BleedRemaining:0.0}s</color>",
-                    _hudStyle);
-        }
-
-        static string Tick(bool b) => b ? "<color=#6bcf7f>yes</color>" : "<color=#ff6b6b>no</color>";
     }
 }

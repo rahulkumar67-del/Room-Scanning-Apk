@@ -11,7 +11,14 @@
         "Oculus.VR.Editor",
         "Unity.XR.Management",
         "Unity.XR.Management.Editor",
-        "Unity.XR.Oculus"
+        "Unity.XR.Oculus",
+        "Unity.TextMeshPro",
+        "Unity.TextMeshPro.Editor",
+        "Arena.Ui",
+        "UnityEngine.UI",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.RenderPipelines.Universal.Editor",
+        "Unity.RenderPipelines.Core.Runtime"
     ],
     "includePlatforms": [
         "Editor"

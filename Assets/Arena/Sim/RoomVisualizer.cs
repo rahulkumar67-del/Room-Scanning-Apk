@@ -25,9 +25,13 @@ namespace Arena.Sim
         readonly List<Material> _instanced = new List<Material>();
         RoomAnalysis _analysis;
 
-        static readonly Color FloorColor = new Color(0.16f, 0.17f, 0.20f);
-        static readonly Color WallColor = new Color(0.22f, 0.24f, 0.28f);
-        static readonly Color FurnitureColor = new Color(0.30f, 0.33f, 0.38f);
+        // Deliberately separated in value, not hue. The simulator stands in for
+        // passthrough, and if floor, wall and furniture sit within a few percent of each
+        // other the room reads as fog and it becomes impossible to judge whether cover is
+        // being used properly.
+        static readonly Color FloorColor = new Color(0.09f, 0.10f, 0.12f);
+        static readonly Color WallColor = new Color(0.20f, 0.22f, 0.26f);
+        static readonly Color FurnitureColor = new Color(0.42f, 0.45f, 0.51f);
         static readonly Color BreachColor = new Color(0.85f, 0.25f, 0.35f);
         static readonly Color SupplyColor = new Color(0.30f, 0.80f, 0.55f);
 

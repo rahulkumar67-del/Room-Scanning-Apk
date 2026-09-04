@@ -143,12 +143,24 @@ namespace Arena.EditorTools
             var mesh = meshGo.AddComponent<Arena.XR.Meta.RoomEffectMesh>();
             mesh.OcclusionMaterial = EnsureOcclusionMaterial();
 
+            // A world-space panel rather than a screen overlay. A canvas locked to the
+            // face is genuinely uncomfortable to read in a headset and permanently
+            // occludes part of the room the player needs to see and move around in.
+            var canvas = Arena.Ui.UiBuilder.WorldCanvas("UI", null, new Vector2(1.6f, 1.1f));
+            canvas.transform.position = new Vector3(0f, 1.35f, 1.6f);
+            var ui = canvas.gameObject.AddComponent<Arena.Ui.ArenaUiRoot>();
+            ui.Match = match;
+            ui.StartHint = "PULL A TRIGGER TO BEGIN";
+            ui.RestartHint = "PULL A TRIGGER TO RUN IT AGAIN";
+
             var bootGo = new GameObject("MrBootstrap");
             bootGo.transform.SetParent(arena.transform, false);
             var boot = bootGo.AddComponent<Arena.XR.Meta.ArenaMrBootstrap>();
             boot.Rig = rig;
             boot.Match = match;
             boot.EffectMesh = mesh;
+            boot.Ui = ui;
+            boot.UiPanel = canvas.transform;
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene, MrScenePath);
@@ -306,6 +318,17 @@ namespace Arena.EditorTools
             match.EnemyMaterial = EnsureUnlitMaterial("EnemySurface");
             match.SupplyMaterial = EnsureUnlitMaterial("SupplySurface");
             match.SoloRun = true;
+
+            // Screen-space UI on the desktop. On a headset this becomes a world panel;
+            // the screens themselves are identical.
+            var canvas = Arena.Ui.UiBuilder.ScreenCanvas("UI", null);
+            var ui = canvas.gameObject.AddComponent<Arena.Ui.ArenaUiRoot>();
+            ui.Match = match;
+            ui.StartHint = "PRESS SPACE TO BEGIN";
+            ui.RestartHint = "PRESS SPACE TO RUN IT AGAIN";
+
+            // Capture harness, inert unless -arena-shots is passed.
+            go.AddComponent<ScreenshotAgent>();
         }
 
         /// <summary>Adds the scene to Build Settings if it is not already there.</summary>

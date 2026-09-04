@@ -3,7 +3,10 @@
     "rootNamespace": "Arena.Sim",
     "references": [
         "Arena.Core",
-        "Arena.Game"
+        "Arena.Game",
+        "Arena.Ui",
+        "Unity.TextMeshPro",
+        "UnityEngine.UI"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
