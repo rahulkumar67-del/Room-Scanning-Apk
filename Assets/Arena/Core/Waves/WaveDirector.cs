@@ -55,6 +55,7 @@ namespace Arena.Core.Waves
         readonly RoomAnalysis _analysis;
         readonly System.Random _rng;
         readonly int _playerCount;
+        readonly AI.DifficultyProfile _profile;
 
         int _budgetRemaining;
         float _spawnCooldown;
@@ -67,15 +68,27 @@ namespace Arena.Core.Waves
         public int AliveCount { get; private set; }
         public IReadOnlyList<BreachSite> OpenBreaches => _openBreaches;
 
-        public WaveDirector(RoomAnalysis analysis, int playerCount = 1, int seed = 0)
+        public WaveDirector(
+            RoomAnalysis analysis,
+            int playerCount = 1,
+            int seed = 0,
+            AI.DifficultyProfile profile = null)
         {
             _analysis = analysis ?? throw new ArgumentNullException(nameof(analysis));
             _playerCount = Mathf.Max(1, playerCount);
             _rng = new System.Random(seed);
+            _profile = profile ?? AI.DifficultyProfile.Medium();
         }
 
-        /// <summary>Total spawn points available for wave <paramref name="wave"/>.</summary>
+        /// <summary>Base spawn points for a wave, before difficulty is applied.</summary>
         public static int BudgetForWave(int wave) => BaseBudget + BudgetPerWave * Mathf.Max(0, wave - 1);
+
+        /// <summary>
+        /// Spawn points actually available. Hard sends more rather than tougher, which
+        /// reads as pressure instead of as spongy enemies.
+        /// </summary>
+        public int ScaledBudgetForWave(int wave) =>
+            Mathf.RoundToInt(BudgetForWave(wave) * _profile.BudgetMultiplier);
 
         /// <summary>
         /// How many enemies may be alive at once. Rises with the wave, but is hard-capped
@@ -87,6 +100,11 @@ namespace Arena.Core.Waves
             int byRoom = _analysis.MaxConcurrentEnemies;
             int cap = Mathf.Min(byWave, byRoom);
             if (_playerCount > 1) cap = Mathf.RoundToInt(cap * 1.6f);
+
+            // Difficulty raises the ceiling, but the room still has the final say - a
+            // cupboard must never see eight invaders however hard the setting.
+            cap = Mathf.RoundToInt(cap * _profile.ConcurrencyMultiplier);
+            cap = Mathf.Min(cap, Mathf.RoundToInt(byRoom * _profile.ConcurrencyMultiplier));
             return Mathf.Max(2, cap);
         }
 
@@ -105,7 +123,7 @@ namespace Arena.Core.Waves
         {
             Wave = Mathf.Max(1, wave);
             Phase = WavePhase.Active;
-            _budgetRemaining = BudgetForWave(Wave);
+            _budgetRemaining = ScaledBudgetForWave(Wave);
             _spawnCooldown = 0f;
 
             _openBreaches.Clear();

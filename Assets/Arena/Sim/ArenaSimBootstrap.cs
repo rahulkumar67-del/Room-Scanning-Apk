@@ -17,6 +17,7 @@ namespace Arena.Sim
         EmptyBox,
         OneSurface,
         LShaped,
+        OpenPlan,
         CapturedJson,
     }
 
@@ -25,7 +26,7 @@ namespace Arena.Sim
     /// drop the player in, and report what the validation gate decided.
     ///
     /// This is the harness that lets the whole game be developed and demonstrated without
-    /// a headset. Press 1-8 in play mode to hot-swap rooms, which is the fastest way to
+    /// a headset. Press 1-9 in play mode to hot-swap rooms, which is the fastest way to
     /// see how the analysis copes with an awkward space.
     /// </summary>
     public sealed class ArenaSimBootstrap : MonoBehaviour
@@ -80,7 +81,7 @@ namespace Arena.Sim
         void Update()
         {
             // Number keys hot-swap the room, so awkward spaces are one keypress away.
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < 9; i++)
             {
                 if (Input.GetKeyDown(KeyCode.Alpha1 + i))
                 {
@@ -251,6 +252,7 @@ namespace Arena.Sim
             SimRoomPreset.EmptyBox => SyntheticRoomSource.EmptyBox(),
             SimRoomPreset.OneSurface => SyntheticRoomSource.OneSurface(),
             SimRoomPreset.LShaped => SyntheticRoomSource.LShaped(),
+            SimRoomPreset.OpenPlan => SyntheticRoomSource.OpenPlan(),
             _ => throw new ArgumentOutOfRangeException(nameof(p)),
         };
 

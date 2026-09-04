@@ -40,8 +40,26 @@ namespace Arena.Core.Room
             var away = new Vector3(c.x - threat.x, 0f, c.z - threat.z);
             if (away.sqrMagnitude < 1e-4f) away = Vector3.forward;
             away.Normalize();
-            float depth = Mathf.Max(Volume.Size.x, Volume.Size.z) * 0.5f;
-            return new Vector3(c.x, 0f, c.z) + away * (depth + standoff);
+            return new Vector3(c.x, 0f, c.z) + away * (ExtentAlong(away) + standoff);
+        }
+
+        /// <summary>
+        /// How far the box actually reaches in a given horizontal direction.
+        ///
+        /// Using the largest dimension instead would push the shelter point behind a
+        /// 2 m sofa by a full metre regardless of which way you approach it, which sends
+        /// it through the wall the sofa is pushed against. This projects the box's real
+        /// half-extents onto the direction, so a sofa approached from the front is
+        /// 0.45 m deep and approached from the end is 1.05 m deep.
+        /// </summary>
+        public float ExtentAlong(Vector3 direction)
+        {
+            var rot = Volume.Rotation;
+            var localX = rot * Vector3.right;
+            var localZ = rot * Vector3.forward;
+
+            return Mathf.Abs(Vector3.Dot(direction, localX)) * Volume.Size.x * 0.5f
+                 + Mathf.Abs(Vector3.Dot(direction, localZ)) * Volume.Size.z * 0.5f;
         }
     }
 

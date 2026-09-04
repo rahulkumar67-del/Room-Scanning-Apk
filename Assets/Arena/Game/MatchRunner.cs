@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Arena.Core.AI;
 using Arena.Core.Combat;
 using Arena.Core.Room;
 using Arena.Core.Waves;
@@ -27,6 +28,7 @@ namespace Arena.Game
         public bool AllowMelee = true;
         public bool SoloRun = true;
         public int Seed;
+        public Difficulty Difficulty = Difficulty.Medium;
 
         public MatchState State { get; private set; } = MatchState.Waiting;
         public Health Health { get; } = new Health();
@@ -40,7 +42,18 @@ namespace Arena.Game
         public bool InCover { get; private set; }
         public string LastEvent { get; private set; } = "";
 
+        public DifficultyProfile Profile { get; private set; } = DifficultyProfile.Medium();
+        public SquadBrain Squad { get; private set; }
+
+        /// <summary>Where the last suppressing shot struck, so the HUD can spark the cover.</summary>
+        public Vector3 LastSuppressionPoint { get; private set; }
+        public float LastSuppressionTime { get; private set; } = -99f;
+
         IArenaPlayer _player;
+        EnemyContext _context;
+        int _nextAgentId;
+        Vector3 _lastPlayerPos;
+        Vector3 _playerVelocity;
         readonly List<EnemyAgent> _enemies = new List<EnemyAgent>();
         readonly List<SupplyCache> _caches = new List<SupplyCache>();
         Transform _enemyRoot;
@@ -64,7 +77,27 @@ namespace Arena.Game
             Score.Reset();
             Sidearm.Refill();
 
-            Director = new WaveDirector(analysis, playerCount: 1, seed: Seed);
+            Profile = DifficultyProfile.For(Difficulty);
+            Squad = new SquadBrain(Profile, Seed);
+            _nextAgentId = 0;
+            _lastPlayerPos = player.HeadPosition;
+            _playerVelocity = Vector3.zero;
+
+            // One context, shared by every agent, so an enemy never reaches into the
+            // scene for anything and the whole brain stays testable.
+            _context = new EnemyContext
+            {
+                Analysis = analysis,
+                Profile = Profile,
+                Squad = Squad,
+                PlayerPosition = () => _player.HeadPosition,
+                PlayerVelocity = () => _playerVelocity,
+                PlayerCoverFrom = from => Analysis.CoverProtecting(_player.HeadPosition, from),
+                DealDamage = OnEnemyAttack,
+                SuppressCover = OnCoverSuppressed,
+            };
+
+            Director = new WaveDirector(analysis, playerCount: 1, seed: Seed, profile: Profile);
             Director.StartWave(1, player.HeadPosition);
             _lastWaveSeen = 1;
 
@@ -91,6 +124,12 @@ namespace Arena.Game
 
             float dt = Time.deltaTime;
             var head = _player.HeadPosition;
+
+            // Velocity is measured here rather than asked of the rig, because a headset
+            // and a desktop report movement differently and the AI must not be able to
+            // tell which one it is fighting.
+            if (dt > 1e-5f) _playerVelocity = (head - _lastPlayerPos) / dt;
+            _lastPlayerPos = head;
 
             Health.Tick(dt);
             Sidearm.Tick(dt);
@@ -142,7 +181,7 @@ namespace Arena.Game
                 req.Position, Quaternion.LookRotation(req.Facing, Vector3.up));
 
             var agent = go.AddComponent<EnemyAgent>();
-            agent.Initialize(req.Archetype, Analysis, () => _player.HeadPosition, OnEnemyAttack);
+            agent.Initialize(_context, req.Archetype, _nextAgentId++, Seed + _nextAgentId);
             agent.OnKilled += OnEnemyKilled;
             _enemies.Add(agent);
         }
@@ -164,12 +203,29 @@ namespace Arena.Game
             _player.Haptic(false, 0.35f, 0.06f);
         }
 
+        /// <summary>
+        /// A suppressing shot: deliberately harmless, but it wears the cover down and
+        /// tells the player they are pinned. Being killed through your own sofa would
+        /// read as a bug, so suppression never deals damage.
+        /// </summary>
+        void OnCoverSuppressed(CoverSpot cover, Vector3 point)
+        {
+            cover.HitsTaken++;
+            LastSuppressionPoint = point;
+            LastSuppressionTime = Time.time;
+            _player.Haptic(true, 0.15f, 0.03f);
+        }
+
         void OnEnemyKilled(EnemyAgent agent, bool melee, bool headshot)
         {
             int points = Score.AwardKill(agent.Archetype, headshot, melee);
             LastEvent = $"+{points}";
 
             if (melee) Sidearm.AddAmmo(Gauntlet.AmmoRewardPerKill);
+
+            // Release the bearing so the next arrival can claim it, or the squad slowly
+            // runs out of directions to attack from.
+            Squad.Leave(agent.AgentId);
 
             Director.NotifyEnemyRemoved();
             _enemies.Remove(agent);
@@ -220,12 +276,17 @@ namespace Arena.Game
             var origin = _player.AimOrigin;
             var dir = _player.AimDirection;
 
+            // A gunshot is loud. Enemies who cannot see the player still learn roughly
+            // where they are, so shooting from behind cover has a cost.
+            foreach (var e in _enemies)
+                if (e != null && e.IsAlive) e.HearNoise(origin);
+
             var hit = RaycastEnemies(origin, dir, out var point, out bool blockedByRoom);
             if (blockedByRoom || hit == null) return;
 
             Score.NoteShotHit();
             bool headshot = hit.IsHeadshot(point);
-            hit.ApplyDamage(Sidearm.DamageFor(headshot), melee: false, headshot: headshot);
+            hit.ApplyDamage(Sidearm.DamageFor(headshot), melee: false, headshot: headshot, from: origin);
         }
 
         /// <summary>
@@ -288,7 +349,7 @@ namespace Arena.Game
 
                 // The impact triple: haptic, and the caller supplies sound and hitstop.
                 _player.Haptic(leftHand, 0.8f, 0.08f);
-                e.ApplyDamage(dmg, melee: true, headshot: false);
+                e.ApplyDamage(dmg, melee: true, headshot: false, from: handPos);
                 return;
             }
         }

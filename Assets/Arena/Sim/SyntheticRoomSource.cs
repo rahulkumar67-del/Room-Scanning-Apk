@@ -119,6 +119,31 @@ namespace Arena.Sim
             return room;
         }
 
+        /// <summary>
+        /// A larger room whose furniture is NOT all shoved against the walls.
+        ///
+        /// This distinction matters more than it sounds. In a room where everything lines
+        /// the walls there is nowhere to stand *behind* anything, so enemies can never
+        /// break line of sight and flanking degenerates into walking around the outside.
+        /// A free-standing island and shelf give the AI real geometry to work with, and
+        /// it is the room to test tactical behaviour against.
+        /// </summary>
+        public static ArenaRoom OpenPlan()
+        {
+            var room = Box("open-plan", 6.0f, 5.0f, 2.7f);
+            room.Volumes = new[]
+            {
+                // Kitchen island, free-standing in the middle of the floor.
+                Volume(SurfaceKind.Storage, new Vector3(0.4f, 0.55f, 0.3f), new Vector3(1.6f, 1.1f, 0.8f)),
+                // Bookcase standing proud of the wall, with room to walk behind it.
+                Volume(SurfaceKind.Storage, new Vector3(-1.6f, 0.85f, 1.2f), new Vector3(0.45f, 1.7f, 1.4f)),
+                // Sofa floating in the room rather than against the wall.
+                Volume(SurfaceKind.Couch, new Vector3(1.4f, 0.42f, -1.4f), new Vector3(2.0f, 0.84f, 0.85f), yaw: 15f),
+                Volume(SurfaceKind.Table, new Vector3(-1.5f, 0.23f, -1.3f), new Vector3(1.0f, 0.46f, 0.65f)),
+            };
+            return room;
+        }
+
         /// <summary>Non-convex floor. Catches analysis that assumes a rectangle.</summary>
         public static ArenaRoom LShaped()
         {
@@ -160,6 +185,7 @@ namespace Arena.Sim
             yield return ("empty-box", EmptyBox());
             yield return ("one-surface", OneSurface());
             yield return ("l-shaped", LShaped());
+            yield return ("open-plan", OpenPlan());
         }
 
         // ---- Builders ------------------------------------------------------------
