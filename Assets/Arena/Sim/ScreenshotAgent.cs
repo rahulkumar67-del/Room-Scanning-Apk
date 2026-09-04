@@ -108,8 +108,36 @@ namespace Arena.Sim
             Application.Quit();
         }
 
+        /// <summary>Reports where each canvas actually ended up, for the VR layout.</summary>
+        void LogCanvases()
+        {
+            var cam = Camera.main;
+            foreach (var c in FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                var rt = (RectTransform)c.transform;
+                string onScreen = "n/a";
+                if (cam != null && c.renderMode == RenderMode.WorldSpace)
+                {
+                    var vp = cam.WorldToViewportPoint(rt.position);
+                    onScreen = $"vp=({vp.x:0.00},{vp.y:0.00},{vp.z:0.00})";
+                }
+                string kids = "";
+                for (int i = 0; i < rt.childCount; i++)
+                {
+                    var k = (RectTransform)rt.GetChild(i);
+                    kids += $" [{k.name} active={k.gameObject.activeSelf} size={k.rect.size}]";
+                }
+                Debug.Log(
+                    $"[Canvas] {c.name} active={c.gameObject.activeInHierarchy} mode={c.renderMode} " +
+                    $"pos={rt.position} size={rt.sizeDelta} scale={rt.lossyScale.x:0.00000} " +
+                    $"{onScreen}{kids}");
+            }
+        }
+
         IEnumerator Shot(string name)
         {
+            LogCanvases();
+
             string path = Path.Combine(_outputDir, name + ".png");
             ScreenCapture.CaptureScreenshot(path, SuperSize);
 

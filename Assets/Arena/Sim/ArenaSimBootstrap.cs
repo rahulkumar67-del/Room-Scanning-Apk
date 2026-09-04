@@ -2,6 +2,7 @@ using System;
 using Arena.Core.Room;
 using Arena.Game;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace Arena.Sim
 {
@@ -64,7 +65,17 @@ namespace Arena.Sim
             _match = GetComponentInChildren<MatchRunner>();
 
             foreach (var arg in Environment.GetCommandLineArgs())
+            {
                 if (arg == "-arena-soak") AutoStart = true;
+
+                // Hop into the headset-layout preview. The scene is otherwise identical,
+                // so this is the cheapest way to look at the VR UI without hardware.
+                if (arg == "-arena-vrpreview" && SceneManager.GetActiveScene().name != "Arena_VrPreview")
+                {
+                    SceneManager.LoadScene("Arena_VrPreview");
+                    return;
+                }
+            }
             _visualizer = GetComponentInChildren<RoomVisualizer>();
             if (_visualizer == null)
             {
@@ -219,6 +230,12 @@ namespace Arena.Sim
                 var spawn = Analysis.InscribedRadius > 0.3f ? Analysis.InscribedCenter : start;
                 MovePlayerTo(spawn + Vector3.up * 0.05f);
             }
+
+            // In the VR preview the menu panel is world-locked exactly as it is on a
+            // headset, so it has to be planted relative to the player rather than left
+            // at whatever position the scene was authored with.
+            if (_ui != null && _ui.Layout == Ui.HudLayout.Vr && _rig != null)
+                _ui.PlacePanelInFrontOf(_rig.Eye.transform, room: room);
 
             _ui?.ShowRoom(Analysis, Validation);
 

@@ -19,6 +19,15 @@ namespace Arena.Ui
         [Tooltip("Assigned by the scene builder.")]
         public MatchRunner Match;
 
+        [Header("Layout")]
+        public HudLayout Layout = HudLayout.Screen;
+
+        [Tooltip("VR only: small canvas on the off hand carrying health, ammo, wave and score.")]
+        public Transform WristCanvas;
+
+        [Tooltip("VR only: head-referenced canvas carrying transient cues and nothing else.")]
+        public Transform HeadCanvas;
+
         [Header("Copy")]
         public string StartHint = "PRESS SPACE TO BEGIN";
         public string RestartHint = "PRESS SPACE TO RUN IT AGAIN";
@@ -60,8 +69,19 @@ namespace Arena.Ui
                 if (_match != null) _match.Difficulty = level;
             };
 
-            Hud = NewScreen<PlayHud>("PlayHud", canvasRoot);
-            Hud.Build(Hud.transform, match);
+            // The HUD is the one screen whose home differs between the two builds. Home
+            // and results stay on the panel in both cases, because the player is standing
+            // still reading them; the HUD has to follow the body around the room.
+            if (Layout == HudLayout.Vr && WristCanvas != null && HeadCanvas != null)
+            {
+                Hud = WristCanvas.gameObject.AddComponent<PlayHud>();
+                Hud.BuildVr(WristCanvas, HeadCanvas, match);
+            }
+            else
+            {
+                Hud = NewScreen<PlayHud>("PlayHud", canvasRoot);
+                Hud.Build(Hud.transform, match);
+            }
 
             Results = NewScreen<ResultsScreen>("ResultsScreen", canvasRoot);
             Results.Build(Results.transform);
@@ -69,6 +89,17 @@ namespace Arena.Ui
             // Keep the match's difficulty and the home screen's selection in step from
             // the start, rather than relying on both happening to default the same way.
             if (_match != null) _match.Difficulty = Home.Selected;
+
+            if (Layout == HudLayout.Vr)
+            {
+                // The menu and the wrist readout are surfaces the player reads, so they
+                // draw over the room. The head cues are deliberately left alone: the
+                // damage marker sitting behind a real wall is correct, because that is
+                // where the shot came from.
+                UiBuilder.MakeDrawOnTop(GetComponent<Canvas>());
+                if (WristCanvas != null)
+                    UiBuilder.MakeDrawOnTop(WristCanvas.GetComponent<Canvas>(), sortingOrder: 110);
+            }
 
             ShowHome();
         }
@@ -82,6 +113,64 @@ namespace Arena.Ui
         /// <summary>Refreshes the room readout on the home screen.</summary>
         public void ShowRoom(RoomAnalysis analysis, ValidationResult validation) =>
             Home.ShowRoom(analysis, validation, _startHint);
+
+        /// <summary>Shows why the room could not be read at all, in the player's words.</summary>
+        public void ShowFailure(string reason) => Home.ShowFailure(reason);
+
+        /// <summary>
+        /// Plants the menu panel in the room ahead of the player, at eye level, and leaves
+        /// it there.
+        ///
+        /// Deliberately world-locked rather than following the head: a panel that chases
+        /// your gaze cannot be looked away from, is uncomfortable at reading distance, and
+        /// discourages the player from walking around their own room - which is the one
+        /// thing this game is asking them to do.
+        ///
+        /// Lives here rather than in the MR bootstrap so the VR preview scene places it
+        /// identically. A preview that positions its panel differently from the real build
+        /// is not previewing anything.
+        /// </summary>
+        public void PlacePanelInFrontOf(
+            Transform head, float distance = 1.6f, float height = 1.35f, ArenaRoom room = null)
+        {
+            if (head == null) return;
+
+            var forward = head.forward;
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 1e-4f) forward = Vector3.forward;
+            forward.Normalize();
+
+            var origin = head.position;
+            float d = distance;
+
+            // Pull the panel in until it is inside the room.
+            //
+            // Planting it a fixed distance ahead puts it straight through the wall
+            // whenever the player happens to be facing one - which, in a room barely
+            // larger than the minimum, is most of the time. In passthrough the result is
+            // a menu hidden behind a real wall with nothing on screen to explain why.
+            if (room != null)
+            {
+                const float margin = 0.25f;
+                while (d > MinPanelDistance && !room.IsInsideFloor(origin + forward * (d + margin)))
+                    d -= 0.1f;
+            }
+
+            transform.position = origin + forward * d + Vector3.up * (height - origin.y);
+            transform.rotation = Quaternion.LookRotation(forward, Vector3.up);
+
+            // Shrink with the distance so the panel keeps the same angular size. Pulling
+            // it closer without this makes a 1.6 m panel overflow the field of view, and
+            // the player ends up reading a menu whose bottom half is off the side of
+            // their head.
+            if (_basePanelScale <= 0f) _basePanelScale = transform.localScale.x;
+            transform.localScale = Vector3.one * (_basePanelScale * (d / distance));
+        }
+
+        float _basePanelScale;
+
+        /// <summary>Closer than this and the panel is uncomfortable to focus on.</summary>
+        const float MinPanelDistance = 0.7f;
 
         void Update()
         {
@@ -100,23 +189,40 @@ namespace Arena.Ui
         void ShowHome()
         {
             Home.SetVisible(true);
-            Hud.gameObject.SetActive(false);
+            SetHudVisible(false);
             Results.SetVisible(false);
         }
 
         void ShowHud()
         {
             Home.SetVisible(false);
-            Hud.gameObject.SetActive(true);
+            SetHudVisible(true);
             Results.SetVisible(false);
         }
 
         void ShowResults()
         {
             Home.SetVisible(false);
-            Hud.gameObject.SetActive(false);
+            SetHudVisible(false);
             Results.SetVisible(true);
             Results.Show(_match.Score, _match.Difficulty, _restartHint);
+        }
+
+        /// <summary>
+        /// In VR the HUD spans two canvases on different transforms, so both have to be
+        /// toggled. Missing the head one would leave the damage vignette and cover cue
+        /// floating in front of the player while they read the results screen.
+        /// </summary>
+        void SetHudVisible(bool visible)
+        {
+            if (Layout == HudLayout.Vr)
+            {
+                if (WristCanvas != null) WristCanvas.gameObject.SetActive(visible);
+                if (HeadCanvas != null) HeadCanvas.gameObject.SetActive(visible);
+                return;
+            }
+
+            if (Hud != null) Hud.gameObject.SetActive(visible);
         }
 
         /// <summary>Difficulty can only change outside a match, so the run stays honest.</summary>

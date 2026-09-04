@@ -25,6 +25,7 @@ namespace Arena.EditorTools
         const string SurfaceMaterialPath = MaterialDir + "/RoomSurface.mat";
         public const string SimScenePath = SceneDir + "/Arena_Sim.unity";
         public const string MrScenePath = SceneDir + "/Arena_MR.unity";
+        public const string VrPreviewScenePath = SceneDir + "/Arena_VrPreview.unity";
 
         [MenuItem("Arena/Rebuild All Scenes")]
         public static void BuildAll()
@@ -33,6 +34,7 @@ namespace Arena.EditorTools
             Directory.CreateDirectory(MaterialDir);
             EnsureSurfaceMaterial();
             BuildSimScene();
+            BuildVrPreviewScene();
             BuildMrScene();
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
@@ -111,6 +113,86 @@ namespace Arena.EditorTools
         }
 
         /// <summary>
+        /// The headset UI, mounted on a desktop body so it can be looked at.
+        ///
+        /// The wrist and head canvases are the ones that cannot be judged from the
+        /// simulator's screen layout, and they are precisely the ones I cannot put on a
+        /// headset to check. This scene mounts the identical VR canvases on the desktop
+        /// rig's stand-in hand and eye transforms, so the composition, type sizes and
+        /// legibility are all inspectable - and screenshotable - without hardware.
+        ///
+        /// It is a preview of the layout, not of the passthrough: it will not tell me how
+        /// the panel reads against a real sofa. It does tell me whether the wrist readout
+        /// is the right size and whether the head cues sit where they should.
+        /// </summary>
+        [MenuItem("Arena/Rebuild VR Preview Scene")]
+        public static void BuildVrPreviewScene()
+        {
+            Directory.CreateDirectory(SceneDir);
+
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            CreateLighting();
+            var rigGo = CreatePlayerRig();
+            var rig = rigGo.GetComponent<DesktopRig>();
+
+            // The rig builds its hand transforms in Awake, so create them here too or
+            // there is nothing to parent the wrist canvas to at edit time.
+            var leftHand = new GameObject("LeftHand");
+            leftHand.transform.SetParent(rigGo.transform, false);
+            var rightHand = new GameObject("RightHand");
+            rightHand.transform.SetParent(rigGo.transform, false);
+
+            var eye = rigGo.transform.Find("Eye");
+
+            var go = new GameObject("ArenaSim");
+            var boot = go.AddComponent<ArenaSimBootstrap>();
+            boot.Preset = SimRoomPreset.OpenPlan;
+            boot.ShowOverlay = false;
+
+            var visGo = new GameObject("RoomVisualizer");
+            visGo.transform.SetParent(go.transform, false);
+            var vis = visGo.AddComponent<RoomVisualizer>();
+            vis.SurfaceMaterial = EnsureSurfaceMaterial();
+
+            var matchGo = new GameObject("Match");
+            matchGo.transform.SetParent(go.transform, false);
+            var match = matchGo.AddComponent<Arena.Game.MatchRunner>();
+            match.EnemyMaterial = EnsureUnlitMaterial("EnemySurface");
+            match.SupplyMaterial = EnsureUnlitMaterial("SupplySurface");
+            match.SoloRun = true;
+
+            // Identical construction to the MR scene, on stand-in transforms.
+            var panel = Arena.Ui.UiBuilder.WorldCanvas("UI", null, new Vector2(1.6f, 1.1f));
+            panel.transform.position = new Vector3(0f, 1.35f, 1.6f);
+            var ui = panel.gameObject.AddComponent<Arena.Ui.ArenaUiRoot>();
+            ui.Match = match;
+            ui.Layout = Arena.Ui.HudLayout.Vr;
+            ui.StartHint = "PULL A TRIGGER TO BEGIN";
+            ui.RestartHint = "PULL A TRIGGER TO RUN IT AGAIN";
+
+            var wrist = Arena.Ui.UiBuilder.WorldCanvas(
+                "WristHud", leftHand.transform, new Vector2(0.19f, 0.15f), pixelsPerMetre: 2200f);
+            wrist.transform.localPosition = new Vector3(0.02f, 0.03f, -0.04f);
+            wrist.transform.localRotation = Quaternion.Euler(50f, 12f, 0f);
+            ui.WristCanvas = wrist.transform;
+
+            var headCues = Arena.Ui.UiBuilder.WorldCanvas(
+                "HeadCues", eye, new Vector2(2.2f, 1.4f), pixelsPerMetre: 620f);
+            headCues.transform.localPosition = new Vector3(0f, 0f, 2.0f);
+            headCues.transform.localRotation = Quaternion.identity;
+            ui.HeadCanvas = headCues.transform;
+
+            go.AddComponent<ScreenshotAgent>();
+
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene, VrPreviewScenePath);
+            RegisterInBuildSettings(VrPreviewScenePath);
+
+            Debug.Log("[Arena] Built " + VrPreviewScenePath);
+        }
+
+        /// <summary>
         /// Builds the headset scene. Structurally the twin of the simulator scene: same
         /// MatchRunner, same materials, different body and a real room instead of a
         /// procedural one.
@@ -150,8 +232,26 @@ namespace Arena.EditorTools
             canvas.transform.position = new Vector3(0f, 1.35f, 1.6f);
             var ui = canvas.gameObject.AddComponent<Arena.Ui.ArenaUiRoot>();
             ui.Match = match;
+            ui.Layout = Arena.Ui.HudLayout.Vr;
             ui.StartHint = "PULL A TRIGGER TO BEGIN";
             ui.RestartHint = "PULL A TRIGGER TO RUN IT AGAIN";
+
+            // The readout rides on the off hand, so it is always with the player rather
+            // than stranded on a panel they have walked away from. A high pixel density
+            // keeps the type crisp on a panel this physically small.
+            var wrist = Arena.Ui.UiBuilder.WorldCanvas(
+                "WristHud", rig.LeftHand, new Vector2(0.19f, 0.15f), pixelsPerMetre: 2200f);
+            wrist.transform.localPosition = new Vector3(0.02f, 0.03f, -0.04f);
+            wrist.transform.localRotation = Quaternion.Euler(50f, 12f, 0f);
+            ui.WristCanvas = wrist.transform;
+
+            // Head-referenced, and empty almost all the time: only the cover cue, the
+            // damage direction and a score toast are allowed this close to the eyes.
+            var headCues = Arena.Ui.UiBuilder.WorldCanvas(
+                "HeadCues", rig.CenterEye, new Vector2(2.2f, 1.4f), pixelsPerMetre: 620f);
+            headCues.transform.localPosition = new Vector3(0f, 0f, 2.0f);
+            headCues.transform.localRotation = Quaternion.identity;
+            ui.HeadCanvas = headCues.transform;
 
             var bootGo = new GameObject("MrBootstrap");
             bootGo.transform.SetParent(arena.transform, false);

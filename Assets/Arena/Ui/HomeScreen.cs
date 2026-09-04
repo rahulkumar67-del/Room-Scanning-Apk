@@ -162,6 +162,25 @@ namespace Arena.Ui
             _hardChip.SetSelected(Selected == Difficulty.Hard, ArenaTheme.Alert);
         }
 
+        /// <summary>
+        /// The room could not be read at all - no permission, no scan, or a load
+        /// failure. Distinct from a room that was read and rejected, because the player
+        /// has to do something different about it.
+        /// </summary>
+        public void ShowFailure(string reason)
+        {
+            _roomHeadline.text = "Cannot read your room";
+            _roomHeadline.color = ArenaTheme.Alert;
+
+            foreach (var v in _statValues) v.text = ArenaTheme.Figures("--");
+
+            _statusLine.text = reason;
+            _statusLine.color = ArenaTheme.Alert;
+            _roomDetail.text = "";
+            _startHint.text = "";
+            _canStart = false;
+        }
+
         /// <summary>Feeds the room card from the analysis and the gate's verdict.</summary>
         public void ShowRoom(RoomAnalysis analysis, ValidationResult validation, string startHint)
         {

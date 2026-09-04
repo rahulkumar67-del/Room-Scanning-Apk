@@ -50,12 +50,27 @@ namespace Arena.XR.Meta
             LoadRoom();
         }
 
+        bool _gripWasHeld;
+
         void Update()
         {
-            if (Current != Stage.Ready || Rig == null || Match == null) return;
+            if (Rig == null || Match == null) return;
 
-            // Any trigger starts the match once the room has passed the gate.
-            if (Rig.FireHeld) StartMatch();
+            // Grip toggles difficulty while standing at the menu. Edge-triggered, and
+            // refused mid-match so a run cannot be softened halfway through.
+            bool grip = Rig.GripHeld;
+            if (grip && !_gripWasHeld && Current != Stage.Playing) Ui?.ToggleDifficulty();
+            _gripWasHeld = grip;
+
+            if (Current == Stage.Ready && Rig.FireHeld) StartMatch();
+
+            // A finished run returns to the menu, so the panel needs replanting wherever
+            // the player has ended up rather than where they started.
+            if (Current == Stage.Playing && Match.State == MatchState.Over)
+            {
+                Current = Stage.Ready;
+                PlacePanelInFrontOfPlayer();
+            }
         }
 
         /// <summary>
@@ -131,7 +146,12 @@ namespace Arena.XR.Meta
             Current = Stage.Blocked;
             Message = error;
             PlacePanelInFrontOfPlayer();
-            Ui?.ShowRoom(null, null);
+
+            // Pass the real reason through. "No scene permission", "no rooms found" and
+            // "could not read the scan" need different actions from the player, and
+            // collapsing them into one generic line leaves someone stuck with no idea
+            // which of the three they are looking at.
+            Ui?.ShowFailure(error);
             Debug.LogWarning("[Arena] " + error);
         }
 
@@ -146,16 +166,8 @@ namespace Arena.XR.Meta
         /// </summary>
         void PlacePanelInFrontOfPlayer()
         {
-            if (UiPanel == null || Rig == null) return;
-
-            var head = Rig.HeadPosition;
-            var forward = Rig.CenterEye != null ? Rig.CenterEye.forward : Vector3.forward;
-            forward.y = 0f;
-            if (forward.sqrMagnitude < 1e-4f) forward = Vector3.forward;
-            forward.Normalize();
-
-            UiPanel.position = head + forward * PanelDistance + Vector3.up * (PanelHeight - head.y);
-            UiPanel.rotation = Quaternion.LookRotation(forward, Vector3.up);
+            if (Ui == null || Rig == null || Rig.CenterEye == null) return;
+            Ui.PlacePanelInFrontOf(Rig.CenterEye, PanelDistance, PanelHeight, Analysis?.Room);
         }
 
         public void StartMatch()

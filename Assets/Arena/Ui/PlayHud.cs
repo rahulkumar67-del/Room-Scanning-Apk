@@ -7,34 +7,53 @@ using UnityEngine.UI;
 
 namespace Arena.Ui
 {
+    /// <summary>Where the in-match readout lives.</summary>
+    public enum HudLayout
+    {
+        /// <summary>Corners of a flat screen. The desktop simulator.</summary>
+        Screen,
+        /// <summary>
+        /// Split between the player's wrist and a sparse head-referenced overlay.
+        /// The headset layout.
+        /// </summary>
+        Vr,
+    }
+
     /// <summary>
     /// The in-match readout.
     ///
-    /// Restraint is the whole design here. This is drawn over someone's living room, and
-    /// every pixel of HUD is a pixel of their room they cannot see - so it lives in the
-    /// corners, carries four numbers, and gets out of the way. The two things that are
-    /// allowed to take the centre are the ones the player must not miss: the cover cue
-    /// and the direction they are being shot from.
+    /// Restraint is the whole design. This is drawn over someone's living room, and every
+    /// pixel of HUD is a pixel of their room they cannot see - so it carries four numbers
+    /// and gets out of the way. Only two things are allowed near the centre of vision: the
+    /// cover cue and the direction they are being shot from.
+    ///
+    /// The two layouts share every line of binding logic and differ only in where the
+    /// widgets are mounted. On a flat screen the corners are free real estate. In a
+    /// headset there are no corners - so the readout goes on the player's wrist, which
+    /// they can glance at, and the transient cues go on a small head-referenced overlay.
+    /// Putting it on a world-locked panel instead would leave the player's health behind
+    /// them the moment they walked across their own room.
     /// </summary>
     public sealed class PlayHud : MonoBehaviour
     {
         MatchRunner _match;
+        public HudLayout Layout { get; private set; } = HudLayout.Screen;
 
-        // Top left: the run.
+        // The run.
         TextMeshProUGUI _waveValue;
         TextMeshProUGUI _wavePhase;
         TextMeshProUGUI _scoreValue;
         TextMeshProUGUI _comboValue;
 
-        // Bottom left: the body.
+        // The body.
         Image[] _healthSegments;
         TextMeshProUGUI _healthValue;
 
-        // Bottom right: the weapon.
+        // The weapon.
         TextMeshProUGUI _ammoValue;
         TextMeshProUGUI _ammoLabel;
 
-        // Centre: only when it matters.
+        // Only when it matters.
         TextMeshProUGUI _coverCue;
         TextMeshProUGUI _toast;
         Image _damageVignette;
@@ -48,22 +67,81 @@ namespace Arena.Ui
         float _damageFlash;
         Vector3 _damageFrom;
 
+        // ---- Screen layout -----------------------------------------------------
+
         public void Build(Transform canvasRoot, MatchRunner match)
         {
             _match = match;
+            Layout = HudLayout.Screen;
 
             var root = UiBuilder.Fill(UiBuilder.NewRect("HudRoot", canvasRoot));
 
-            BuildDamageVignette(root);
-            BuildRunPanel(root);
-            BuildBodyPanel(root);
-            BuildWeaponPanel(root);
-            BuildCentre(root);
+            BuildDamageOverlay(root);
 
-            if (_match != null)
-            {
-                _match.Health.OnDamaged += OnDamaged;
-            }
+            var run = UiBuilder.NewRect("Run", root);
+            UiBuilder.Anchor(run, new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(ArenaTheme.Space4, -ArenaTheme.Space4), new Vector2(430f, 0f));
+            BuildRunContent(run, selfSizing: true);
+
+            var body = UiBuilder.NewRect("Body", root);
+            UiBuilder.Anchor(body, new Vector2(0f, 0f), new Vector2(0f, 0f),
+                new Vector2(ArenaTheme.Space4, ArenaTheme.Space4), new Vector2(430f, 0f));
+            BuildBodyContent(body, selfSizing: true);
+
+            var weapon = UiBuilder.NewRect("Weapon", root);
+            UiBuilder.Anchor(weapon, new Vector2(1f, 0f), new Vector2(1f, 0f),
+                new Vector2(-ArenaTheme.Space4, ArenaTheme.Space4), new Vector2(300f, 0f));
+            BuildWeaponContent(weapon, TextAlignmentOptions.TopRight, ArenaTheme.SizeDisplay, selfSizing: true);
+
+            BuildCentreCues(root, coverOffsetY: 190f, toastOffsetY: -230f);
+
+            Subscribe();
+        }
+
+        // ---- VR layout ---------------------------------------------------------
+
+        /// <summary>
+        /// Mounts the readout on the wrist and the cues on a head-referenced overlay.
+        /// <paramref name="wristRoot"/> is a small canvas on the off hand;
+        /// <paramref name="headRoot"/> a larger, mostly-empty one in front of the eyes.
+        /// </summary>
+        public void BuildVr(Transform wristRoot, Transform headRoot, MatchRunner match)
+        {
+            _match = match;
+            Layout = HudLayout.Vr;
+
+            // Wrist: a single column on a solid plate. The plate is not decoration -
+            // without it the readout is pale text floating against whatever the player
+            // happens to be standing in front of, which in a real room is unreadable.
+            var plate = UiBuilder.Fill(UiBuilder.Panel("WristPlate", wristRoot, ArenaTheme.Surface));
+            var wrist = UiBuilder.Fill(UiBuilder.NewRect("WristHud", plate), 22f);
+            var col = UiBuilder.Column(wrist, ArenaTheme.Space2);
+            col.childAlignment = TextAnchor.UpperLeft;
+
+            var run = UiBuilder.NewRect("Run", wrist);
+            BuildRunContent(run, selfSizing: false);
+
+            UiBuilder.Rule("Rule", wrist, ArenaTheme.Rule);
+
+            var body = UiBuilder.NewRect("Body", wrist);
+            BuildBodyContent(body, selfSizing: false);
+
+            var weapon = UiBuilder.NewRect("Weapon", wrist);
+            // Left-aligned and smaller than the screen layout: the wrist panel is close
+            // to the eye and a display-sized figure there is uncomfortable to focus on.
+            BuildWeaponContent(weapon, TextAlignmentOptions.TopLeft, ArenaTheme.SizeTitle, selfSizing: false);
+
+            // Head: transient cues only, and nothing at all most of the time.
+            var head = UiBuilder.Fill(UiBuilder.NewRect("HeadCues", headRoot));
+            BuildDamageOverlay(head);
+            BuildCentreCues(head, coverOffsetY: 150f, toastOffsetY: -180f);
+
+            Subscribe();
+        }
+
+        void Subscribe()
+        {
+            if (_match != null) _match.Health.OnDamaged += OnDamaged;
         }
 
         void OnDestroy()
@@ -77,33 +155,17 @@ namespace Arena.Ui
             _damageFrom = from;
         }
 
-        // ---- Construction ------------------------------------------------------
+        // ---- Shared content ----------------------------------------------------
 
-        /// <summary>
-        /// A red edge vignette rather than a full-screen flash. A flash over passthrough
-        /// briefly blinds someone standing in a room full of real furniture, which is a
-        /// safety problem as much as a taste one.
-        /// </summary>
-        void BuildDamageVignette(Transform parent)
+        // selfSizing: a ContentSizeFitter sizes an absolutely-anchored panel correctly,
+        // but nested inside a layout group the two fight and collapse the panel to zero
+        // height - present in the hierarchy, occupying no space, drawing nothing. The
+        // screen layout anchors these panels directly and wants the fitter; the wrist
+        // layout stacks them in a column and must not have it.
+        void BuildRunContent(RectTransform panel, bool selfSizing)
         {
-            var rt = UiBuilder.Fill(UiBuilder.Panel("DamageVignette", parent, ArenaTheme.Alert.WithAlpha(0f)));
-            _damageVignette = rt.GetComponent<Image>();
-            _damageVignette.raycastTarget = false;
-
-            // A short bar that rotates to point at whatever hit you.
-            _damageArc = UiBuilder.Panel("DamageArc", parent, ArenaTheme.Alert.WithAlpha(0f));
-            UiBuilder.Anchor(_damageArc, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                Vector2.zero, new Vector2(16f, 150f));
-            _damageArc.GetComponent<Image>().raycastTarget = false;
-        }
-
-        void BuildRunPanel(Transform parent)
-        {
-            var panel = UiBuilder.NewRect("Run", parent);
-            UiBuilder.Anchor(panel, new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(ArenaTheme.Space4, -ArenaTheme.Space4), new Vector2(430f, 0f));
             UiBuilder.Column(panel, ArenaTheme.Space2);
-            UiBuilder.FitHeight(panel);
+            if (selfSizing) UiBuilder.FitHeight(panel);
 
             var top = UiBuilder.NewRect("WaveRow", panel);
             var r = UiBuilder.Row(top, ArenaTheme.Space3);
@@ -124,13 +186,10 @@ namespace Arena.Ui
             _comboValue = UiBuilder.Label("Combo", meta, "", ArenaTheme.Accent);
         }
 
-        void BuildBodyPanel(Transform parent)
+        void BuildBodyContent(RectTransform panel, bool selfSizing)
         {
-            var panel = UiBuilder.NewRect("Body", parent);
-            UiBuilder.Anchor(panel, new Vector2(0f, 0f), new Vector2(0f, 0f),
-                new Vector2(ArenaTheme.Space4, ArenaTheme.Space4), new Vector2(430f, 0f));
             UiBuilder.Column(panel, ArenaTheme.Space1);
-            UiBuilder.FitHeight(panel);
+            if (selfSizing) UiBuilder.FitHeight(panel);
 
             var header = UiBuilder.NewRect("Header", panel);
             var hr = UiBuilder.Row(header, ArenaTheme.Space2);
@@ -146,48 +205,69 @@ namespace Arena.Ui
             _healthSegments = UiBuilder.SegmentBar(panel, Health.SegmentCount, 16f);
         }
 
-        void BuildWeaponPanel(Transform parent)
+        void BuildWeaponContent(RectTransform panel, TextAlignmentOptions align, float size, bool selfSizing)
         {
-            var panel = UiBuilder.NewRect("Weapon", parent);
-            UiBuilder.Anchor(panel, new Vector2(1f, 0f), new Vector2(1f, 0f),
-                new Vector2(-ArenaTheme.Space4, ArenaTheme.Space4), new Vector2(300f, 0f));
             UiBuilder.Column(panel, 0f);
-            UiBuilder.FitHeight(panel);
+            if (selfSizing) UiBuilder.FitHeight(panel);
 
             _ammoLabel = UiBuilder.Label("Label", panel, "Rounds");
-            _ammoLabel.alignment = TextAlignmentOptions.TopRight;
+            _ammoLabel.alignment = align;
 
             _ammoValue = UiBuilder.Text("Value", panel, ArenaTheme.Figures(12),
-                ArenaTheme.SizeDisplay, ArenaTheme.Ink, FontWeight.Black,
-                TextAlignmentOptions.TopRight, tracking: -4f);
+                size, ArenaTheme.Ink, FontWeight.Black, align, tracking: -4f);
             _ammoValue.enableWordWrapping = false;
         }
 
-        void BuildCentre(Transform parent)
+        /// <summary>
+        /// The damage cue.
+        ///
+        /// On a flat screen a translucent full-frame tint reads as a wash over the image.
+        /// In a headset the canvas is a physical quad hanging in the room, so the same
+        /// element becomes a solid red sheet two metres in front of the player's face -
+        /// it stops being a tint and starts being a wall. The VR layout therefore gets
+        /// the directional marker only, which is the half that carries the information
+        /// anyway: not "you are hurt", which the health readout already says, but
+        /// "it came from over there".
+        /// </summary>
+        void BuildDamageOverlay(Transform parent)
+        {
+            if (Layout == HudLayout.Screen)
+            {
+                var rt = UiBuilder.Fill(
+                    UiBuilder.Panel("DamageVignette", parent, ArenaTheme.Alert.WithAlpha(0f)));
+                _damageVignette = rt.GetComponent<Image>();
+                _damageVignette.raycastTarget = false;
+            }
+
+            _damageArc = UiBuilder.Panel("DamageArc", parent, ArenaTheme.Alert.WithAlpha(0f));
+            UiBuilder.Anchor(_damageArc, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(16f, 150f));
+            _damageArc.GetComponent<Image>().raycastTarget = false;
+        }
+
+        void BuildCentreCues(Transform parent, float coverOffsetY, float toastOffsetY)
         {
             _coverCue = UiBuilder.Text("CoverCue", parent, "", ArenaTheme.SizeLabel,
                 ArenaTheme.Accent, FontWeight.Bold, TextAlignmentOptions.Center,
                 ArenaTheme.TrackingLabel);
             UiBuilder.Anchor((RectTransform)_coverCue.transform,
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                new Vector2(0f, 190f), new Vector2(520f, 32f));
+                new Vector2(0f, coverOffsetY), new Vector2(520f, 32f));
 
             _toast = UiBuilder.Text("Toast", parent, "", ArenaTheme.SizeTitle,
                 ArenaTheme.Ink, FontWeight.Bold, TextAlignmentOptions.Center);
             UiBuilder.Anchor((RectTransform)_toast.transform,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(0f, -230f), new Vector2(760f, 70f));
+                new Vector2(0f, toastOffsetY), new Vector2(760f, 70f));
 
-            // Downed state gets the centre of the view, because nothing else matters then.
-            // The whole group is toggled rather than just its contents: the progress
-            // track is an opaque block, so leaving it mounted paints a bar across the
-            // middle of the player's room for the entire match.
+            // The downed group is toggled wholesale rather than just its contents: the
+            // progress track is an opaque block, so leaving it mounted paints a bar
+            // across the middle of the player's room for the entire match.
             var downed = UiBuilder.NewRect("Downed", parent);
             UiBuilder.Anchor(downed, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(0f, 0f), new Vector2(680f, 120f));
+                Vector2.zero, new Vector2(680f, 120f));
             UiBuilder.Column(downed, ArenaTheme.Space2);
             _downedGroup = downed.gameObject;
-            _downedGroup.SetActive(false);
 
             _downedText = UiBuilder.Text("DownedText", downed, "", ArenaTheme.SizeTitle,
                 ArenaTheme.Alert, FontWeight.Black, TextAlignmentOptions.Center, 6f);
@@ -199,12 +279,14 @@ namespace Arena.Ui
 
             var fill = UiBuilder.Panel("Fill", track, ArenaTheme.Alert);
             fill.anchorMin = Vector2.zero;
-            fill.anchorMax = new Vector2(1f, 1f);
+            fill.anchorMax = Vector2.one;
             fill.offsetMin = Vector2.zero;
             fill.offsetMax = Vector2.zero;
             _downedFill = fill.GetComponent<Image>();
             _downedFill.type = Image.Type.Filled;
             _downedFill.fillMethod = Image.FillMethod.Horizontal;
+
+            _downedGroup.SetActive(false);
         }
 
         // ---- Per-frame ---------------------------------------------------------
@@ -256,8 +338,8 @@ namespace Arena.Ui
                 bool burned = i >= Health.SegmentCount - h.SegmentsLost;
                 float filled = Mathf.Clamp01((h.Current - segmentFloor) / perSegment);
 
-                // A burned segment is drawn as a dark, deliberately dead block: the player
-                // should be able to see the ceiling they can no longer reach.
+                // A burned segment is a deliberately dead block: the player should be able
+                // to see the ceiling they can no longer reach.
                 _healthSegments[i].color =
                     burned ? ArenaTheme.AlertDim
                     : filled > 0.01f ? ArenaTheme.HealthColour(h.Current / 100f).WithAlpha(0.35f + 0.65f * filled)
@@ -277,7 +359,7 @@ namespace Arena.Ui
         /// <summary>
         /// The cover cue. Players do not otherwise notice that their real sofa is doing
         /// something, so it has to be said out loud - this line is what turns a physical
-        /// crouch into a understood mechanic.
+        /// crouch into an understood mechanic.
         /// </summary>
         void UpdateCover()
         {
@@ -310,7 +392,9 @@ namespace Arena.Ui
             _damageFlash = Mathf.Max(0f, _damageFlash - dt * 2.2f);
 
             // Capped low: this sits over a real room the player needs to keep seeing.
-            _damageVignette.color = ArenaTheme.Alert.WithAlpha(_damageFlash * 0.18f);
+            // Absent entirely in the VR layout - see BuildDamageOverlay.
+            if (_damageVignette != null)
+                _damageVignette.color = ArenaTheme.Alert.WithAlpha(_damageFlash * 0.18f);
 
             if (_damageFlash <= 0.01f)
             {

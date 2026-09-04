@@ -77,6 +77,40 @@ namespace Arena.Ui
             return canvas;
         }
 
+        /// <summary>
+        /// Makes a world-space canvas draw over the room instead of being occluded by it.
+        ///
+        /// A world canvas is a quad in the scene, so a wall in front of it clips it - and
+        /// in a room barely bigger than the player, the menu is always partly inside a
+        /// wall. A menu is a surface the player is reading, not an object in the room, so
+        /// it should be legible regardless of where they happen to be standing.
+        ///
+        /// Applies to both UI images and TextMeshPro, which use different shaders and
+        /// different property names for the same depth test.
+        /// </summary>
+        public static void MakeDrawOnTop(Canvas canvas, int sortingOrder = 100)
+        {
+            if (canvas == null) return;
+            canvas.sortingOrder = sortingOrder;
+
+            foreach (var g in canvas.GetComponentsInChildren<MaskableGraphic>(includeInactive: true))
+            {
+                // Instanced, not shared: writing to the shared material would put every
+                // canvas in the project on top, including the HUD behind real furniture.
+                var mat = new Material(g.materialForRendering);
+
+                // Property names rather than cached ids: TMP moved ShaderUtilities.
+                // ID_ZTestMode between versions, and a missing shader property is a
+                // silent no-op rather than an error, so the safe form is the literal.
+                const int always = (int)UnityEngine.Rendering.CompareFunction.Always;
+
+                if (mat.HasProperty("_ZTestMode")) mat.SetFloat("_ZTestMode", always);
+                if (mat.HasProperty("unity_GUIZTestMode")) mat.SetInt("unity_GUIZTestMode", always);
+
+                g.material = mat;
+            }
+        }
+
         // ---- Primitives --------------------------------------------------------
 
         public static RectTransform Panel(string name, Transform parent, Color colour)

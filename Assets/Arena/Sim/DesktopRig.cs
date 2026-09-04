@@ -28,6 +28,14 @@ namespace Arena.Sim
         public float MouseSensitivity = 2.2f;
         public float PitchLimit = 85f;
 
+        /// <summary>
+        /// Stand-in controller transforms. Real transforms rather than computed points
+        /// so the VR preview can mount a wrist canvas on one, exactly as the headset
+        /// build mounts it on a tracked controller.
+        /// </summary>
+        public Transform LeftHand { get; private set; }
+        public Transform RightHand { get; private set; }
+
         public Camera Eye { get; private set; }
         public bool IsCrouching { get; private set; }
         /// <summary>Metres walked. One of the end-screen brag stats.</summary>
@@ -59,9 +67,21 @@ namespace Arena.Sim
                 Eye.nearClipPlane = 0.02f;
             }
 
+            LeftHand = EnsureHand("LeftHand");
+            RightHand = EnsureHand("RightHand");
+
             _eyeHeight = StandingEyeHeight;
             _yaw = transform.eulerAngles.y;
             LockCursor(true);
+        }
+
+        Transform EnsureHand(string name)
+        {
+            var existing = transform.Find(name);
+            if (existing != null) return existing;
+            var go = new GameObject(name);
+            go.transform.SetParent(transform, false);
+            return go.transform;
         }
 
         void Update()
@@ -72,6 +92,7 @@ namespace Arena.Sim
             HandleMove();
 
             Eye.transform.localPosition = new Vector3(0f, _eyeHeight, 0f);
+            PlaceHands();
         }
 
         void HandleCursor()
@@ -161,10 +182,25 @@ namespace Arena.Sim
         public float RightHandSpeed => Input.GetKey(KeyCode.R) ? Core.Combat.Gauntlet.MaxSpeed : 0f;
 
         /// <summary>Hands sit where a reaching arm would put them: forward and a little down.</summary>
-        public Vector3 LeftHandPosition => HandPosition(-0.18f);
-        public Vector3 RightHandPosition => HandPosition(0.18f);
+        public Vector3 LeftHandPosition => LeftHand != null ? LeftHand.position : HandPoint(-0.18f);
+        public Vector3 RightHandPosition => RightHand != null ? RightHand.position : HandPoint(0.18f);
 
-        Vector3 HandPosition(float lateral)
+        /// <summary>Puts the stand-in hands where a held controller would be.</summary>
+        void PlaceHands()
+        {
+            if (LeftHand != null)
+            {
+                LeftHand.position = HandPoint(-0.18f);
+                LeftHand.rotation = Quaternion.LookRotation(AimDirection, Vector3.up);
+            }
+            if (RightHand != null)
+            {
+                RightHand.position = HandPoint(0.18f);
+                RightHand.rotation = Quaternion.LookRotation(AimDirection, Vector3.up);
+            }
+        }
+
+        Vector3 HandPoint(float lateral)
         {
             var origin = AimOrigin;
             var fwd = AimDirection;
