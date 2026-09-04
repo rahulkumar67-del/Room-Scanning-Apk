@@ -6,6 +6,10 @@ and it burns through.
 
 Built on Unity 6000.0.68f1, URP, Meta XR SDK 205.0.0.
 
+**[SETUP.md](SETUP.md)** — running it from a clean clone, and how far the graphics
+can go.  
+**[AI.md](AI.md)** — how the enemies think, and what separates Medium from Hard.
+
 ---
 
 ## The one idea worth knowing
@@ -45,7 +49,8 @@ Builds/Windows/LivingRoomArena.exe
 | `F` / `R` | punch (left / right) |
 | `E` | grab from a supply cache |
 | `Space` | start / restart a match |
-| `1`–`8` | hot-swap room preset |
+| `Tab` | switch difficulty (Medium / Hard) |
+| `1`–`9` | hot-swap room preset |
 
 The presets include the awkward rooms deliberately — a corridor, a cupboard, a
 low ceiling, an L-shape, a room with nothing to hide behind. Cycling them is the
@@ -98,12 +103,21 @@ hierarchy, and the definition of the scene is reviewable C#.
 ## Verifying it
 
 ```bash
-# 123 headless EditMode tests
+# 169 headless EditMode tests
 "$UNITY" -projectPath . -batchmode -runTests -testPlatform EditMode -testResults r.xml
 
 # Unattended run of the real build: spawns waves, fights, dies, reports
 Builds/Windows/LivingRoomArena.exe -arena-soak -logFile soak.log
 ```
+
+```bash
+# Walk every screen and write a PNG of each
+Builds/Windows/LivingRoomArena.exe -arena-shots ./shots
+```
+
+That second one matters: tests and soak runs prove the game does not crash, and
+say nothing about whether anything is legible or correctly coloured. Every visual
+bug found so far was caught by looking at a captured frame, not by reading a log.
 
 The soak run matters more than it looks. It drives the built player with an
 autopilot and prints the match state every few seconds, which is how the loop
@@ -219,7 +233,8 @@ work, because whether you can swing safely depends on where you are standing.
 | 1 | Room model, analysis, validation, simulator | done |
 | 2 | Combat, health, scoring | done |
 | 3 | Enemies, wave director, match loop | done |
-| 4 | MR integration — rig, passthrough, occlusion, APK | in progress |
+| 4 | MR integration — rig, passthrough, occlusion, APK | done |
+| — | Tactical AI, difficulty, designed UI | done |
 | 5 | On-device pass, room export, performance | not started |
 | 6 | Colocated co-op — Fusion 2, Shared Spatial Anchors | not started |
 | 7 | Capture mode and polish | not started |
