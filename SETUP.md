@@ -42,7 +42,7 @@ UNITY="C:/Program Files/Unity/Hub/Editor/6000.0.68f1/Editor/Unity.exe"
 "$UNITY" -projectPath . -batchmode -quit -nographics \
   -executeMethod Arena.EditorTools.ArenaProjectSetup.Configure
 
-# 4. Generate both scenes from code
+# 4. Generate all three scenes from code (simulator, VR preview, headset)
 "$UNITY" -projectPath . -batchmode -quit -nographics \
   -executeMethod Arena.EditorTools.ArenaSceneBuilder.BuildAll
 ```
@@ -93,7 +93,16 @@ Builds/Windows/LivingRoomArena.exe -arena-soak -logFile soak.log
 
 # Walk every screen and capture a PNG of each
 Builds/Windows/LivingRoomArena.exe -arena-shots ./shots
+
+# The headset layout, previewed without a headset
+Builds/Windows/LivingRoomArena.exe -arena-vrpreview -arena-shots ./vrshots
 ```
+
+The VR preview mounts the identical wrist and head canvases on the desktop rig's
+stand-in hand and eye transforms. It previews the *layout*, not the passthrough:
+it will not tell you how the panel reads against a real sofa, but it does tell you
+whether the wrist readout is the right size and whether anything is drawing at
+all. Every headset UI bug so far was found this way.
 
 That last one matters more than it sounds. Tests and soak runs prove the game
 does not crash; they say nothing about whether anything is legible or correctly

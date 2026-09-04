@@ -113,6 +113,10 @@ Builds/Windows/LivingRoomArena.exe -arena-soak -logFile soak.log
 ```bash
 # Walk every screen and write a PNG of each
 Builds/Windows/LivingRoomArena.exe -arena-shots ./shots
+
+# The same, but for the HEADSET layout - wrist HUD and world-space menu panel,
+# mounted on the desktop rig so it can be looked at without a Quest
+Builds/Windows/LivingRoomArena.exe -arena-vrpreview -arena-shots ./vrshots
 ```
 
 That second one matters: tests and soak runs prove the game does not crash, and
